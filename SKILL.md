@@ -1,11 +1,11 @@
 ---
-name: script-to-video
+name: sentence-to-video
 display_name: 口播视频生产线
 description: "把视频脚本/口播稿/主题做成带配音、字幕、动态信息图画面的口播视频（MP4）。覆盖：口播稿撰写与审校卡点 → edge-tts 逐段配音（云健/云扬/云希/晓晓等音色，可调语速）→ HTML+无头浏览器渲染 4 风格（深色质感/科技蓝/极简白/暖色卡片）× 2 画幅（16:9 / 9:16）画面 → ffmpeg 合成（字幕烧录、响度标准化 -16 LUFS）→ 质检交付；支持单段重配、换音色、换风格、换画幅等返修。当用户要求「把脚本做成视频」「生成口播视频」「给个题目做条 X 分钟的视频」「把 PPT/文章 变口播视频」「改配音/改画面/重新生成视频」时使用。"
 agent_created: true
 ---
 
-# 口播视频生产线（script-to-video）
+# 口播视频生产线（sentence-to-video）
 
 ## 概述
 输入：主题或脚本 + 几个选择题（时长 / 画幅 / 风格）。输出：`<workspace>/output/<YYYYMMDD>-<主题>/video/` 下的成片 mp4、定稿脚本 md、全套可复用资产（分段音频、字幕、画面帧、时间轴）。
@@ -21,7 +21,7 @@ agent_created: true
 7. 如实告知限制（哪步只能抽检、未自动校验），不夸大。
 
 ## 环境与约定
-- `$PY` = `C:/Users/ThinkPad/.workbuddy/binaries/python/envs/default/Scripts/python.exe`（WorkBuddy 自带解释器，edge-tts 装在这里；系统 python 缺包）。
+- `$PY` = 已安装 `edge-tts` 的 Python 解释器。WorkBuddy 环境中为自带解释器（`%USERPROFILE%/.workbuddy/binaries/python/envs/default/Scripts/python.exe`；系统默认 python 通常没装 edge-tts）；其他环境用装了 `edge-tts` 的 `python` 即可。
 - `$SD` = 本 skill 目录下的 `scripts/`（= 本 SKILL.md 所在目录 + `/scripts`）。
 - 所有脚本用 `--project <项目 video 目录>` 指定工程，或先 `cd` 到该目录后用 `--project .`。
 - 首次使用 / 换机器：先跑 `"$PY" "$SD/check_env.py"`；若 `ENV_NOT_READY`，用用户能懂的语言告知缺什么、有什么替代。

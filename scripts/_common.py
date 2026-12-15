@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""script-to-video 共享工具：控制台编码、项目读取、meta 默认值、输出路径。"""
+"""sentence-to-video 共享工具：控制台编码、项目读取、meta 默认值、输出路径。"""
 import json
 import re
 import subprocess

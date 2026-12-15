@@ -3,8 +3,8 @@
 本文件记录本管线在实战中踩过的坑、根因与标准解法。遇到异常先对照本表，不要盲试。
 
 ## 1. 解释器
-- edge-tts 装在 WorkBuddy 自带 Python：`C:/Users/ThinkPad/.workbuddy/binaries/python/envs/default/Scripts/python.exe`。
-- 系统 `python`（或别的 venv）里没有 `edge_tts`，直接 import 会失败。所有命令统一用 `$PY`。
+- edge-tts 装在装有该包的 Python 解释器里；WorkBuddy 环境中是自带解释器 `%USERPROFILE%/.workbuddy/binaries/python/envs/default/Scripts/python.exe`。
+- 系统 `python`（或别的 venv）里未必有 `edge_tts`，直接 import 会失败。所有命令统一用 `$PY`（= 装了 edge-tts 的解释器）；缺包时 `pip install edge-tts`。
 
 ## 2. edge-tts 词级时间戳
 - `edge_tts.Communicate(text, voice, rate=..., boundary="WordBoundary")` 必须显式传 `boundary`（默认是 `SentenceBoundary`，不会产出词边界）。
