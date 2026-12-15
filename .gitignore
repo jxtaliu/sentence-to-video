@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 生成产物
+output/
+*.mp4
+*.mp3
+*.wav
+*.png
+!docs/**/*.png
+
+# 测试与临时文件
+_s2v_*/
+*.log
+.DS_Store
+Thumbs.db
