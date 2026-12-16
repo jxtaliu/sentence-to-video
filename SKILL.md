@@ -23,6 +23,7 @@ agent_created: true
    - 不要前奏，视频第一帧必须直接进入说唱人声；
    - 中间不得出现无人声的空白段；
    - 各片段衔接必须紧凑。
+   - **歌曲生成先只出 1–2 版（默认 1 版），不要一次生成 4 版备选；不够好再逐版补生成。** Suno 5 每版扣 5 积分（Flova 平台，账户积分有限），4 版即 20 积分。
    - 落地方法：音乐生成后用 faster-whisper 词级转写定位真实人声边界（传 numpy 数组绕开 av 的 `metadata_errors` 冲突），裁掉前奏与纯音乐间奏后紧凑拼接，再按新时间轴重排镜头与字幕；用 `silencedetect` 验证全片无 >0.3s 静音。详见 `references/troubleshooting.md`。
 9. **画面不得出现「AI生成」字样（用户 2026-12-16 定为默认）**：AI 生成图片右下角的平台水印（"AI生成 / WORKBUDDY>"）必须在合成前抹除；叠加层也禁止写"AI 生成"角标。抹除方法见 `references/troubleshooting.md`。
 10. **所有视频右上角必须加 Logo（用户 2026-12-16 定为默认）**：默认字样「理科Rap社」，每条视频单独存自己的配置里（口播＝`segments.json` 的 `meta.brand`；Rap＝`assets/shots.json` 的 `logo` 字段）。用户要换字样时，只改那一条视频的这一个字段即可，不要全局改脚本。生成时读该字段渲染右上角；留空则不加。

@@ -63,6 +63,7 @@
   3. 用 ffmpeg `atrim` + `concat` 裁剪拼接：`[0:a]atrim=S:E,asetpts=PTS-STARTPTS[a1];[0:a]atrim=S2:E2,asetpts=PTS-STARTPTS[a2];[a1][a2]concat=n=2:v=0:a=1[aout]`。拼缝 RMS 连续、峰值 <0.99 即无爆音，无需额外 crossfade。
   4. 时间轴整体平移：段一 `新=旧−S`，段二 `新=旧−S−(S2−E)`；镜头 `shots.json` 与字幕 `subs.ass` 全部按此映射重算，**文案不变、只改时间戳**。
   5. 验收：`silencedetect=noise=-40dB:d=0.3` 应零输出（全片无 >0.3s 静音）；拼接点前后 0.05s RMS 连续。
+- **歌曲生成成本控制（用户 2026-12-16 定）**：先只出 1–2 版（默认 1 版），不够好再逐版补生成，不要一次生成 4 版备选。Suno 5 在 Flova 平台每版扣 5 积分（普通用户、无订阅、无促销）；本次 `电流战争` 生成 4 版扣了 20 积分。查询余额用 `creation_account_user`（credits_balance），生成历史用 `creation_quick_history(media_type="music")`。做之前如积分偏紧，先告知用户预计消耗。
 
 ## 10. 去除 AI 生成水印（用户默认规则）
 - 用户要求（2026-12-16 定为默认）：画面不得出现「AI生成」字样。
