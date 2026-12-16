@@ -51,5 +51,27 @@
 
 ## 8. 其他
 - Windows 控制台打印中文可能 GBK 报错：各脚本入口已 `sys.stdout.reconfigure(encoding="utf-8")`，新增脚本照做（`_common.setup_console()`）。
-- faster-whisper 本机不可用（httpx 代理 502；离线模式又遇 av 库 `metadata_errors` 参数版本冲突），所以质检用「ffprobe 规格 + 响度 + 时长一致性 + 抽帧人眼」替代，**不要**在流程里依赖 whisper 转写。
+- faster-whisper 在本机可用，但有两个坑（2026-12-16 解决）：① HF 代理 502 → 设 `HF_HUB_OFFLINE=1` 用本地缓存模型（`Systran/faster-whisper-medium` 等）；② 传文件路径时 av 库报 `open() got an unexpected keyword argument 'metadata_errors'` → 用 `wave` + `numpy` 读 PCM 成 float32 数组传给 `model.transcribe(audio_array, ...)`，绕开 av 解码层。词级转写（`word_timestamps=True, vad_filter=False`）可精确给出每个字起止，是定位人声/空白的可靠手段。
 - 时间轴：任何文案变化都会改变该段时长与后续段起点，必须重跑 `build_audio_timeline.py`，不要手改 timeline.json。
+
+## 9. Rap 视频：去前奏 / 去空白 / 紧凑拼接（用户默认规则）
+- 用户要求（2026-12-16 定为默认）：Rap 视频不要前奏、第一帧直接进说唱、中间无不出声片段、片段衔接紧凑。
+- **不能用 `silencedetect` 定位**：前奏/间奏是纯音乐（有声音），静音检测只会报开头淡入的 0.5s，查不到无人声段。
+- 正确做法：
+  1. faster-whisper 词级转写（见第 8 节绕坑）→ 拿到每个字起止 → 找相邻词间隔 >1s 的 gap 即为无人声段；首个字之前是前奏。
+  2. 实测案例（`电流战争`）：前奏 `0–5.6s`、间奏 `17.76–26.54s`（8.78s）；保留 `5.3–17.9` 与 `26.3–86` 两段。
+  3. 用 ffmpeg `atrim` + `concat` 裁剪拼接：`[0:a]atrim=S:E,asetpts=PTS-STARTPTS[a1];[0:a]atrim=S2:E2,asetpts=PTS-STARTPTS[a2];[a1][a2]concat=n=2:v=0:a=1[aout]`。拼缝 RMS 连续、峰值 <0.99 即无爆音，无需额外 crossfade。
+  4. 时间轴整体平移：段一 `新=旧−S`，段二 `新=旧−S−(S2−E)`；镜头 `shots.json` 与字幕 `subs.ass` 全部按此映射重算，**文案不变、只改时间戳**。
+  5. 验收：`silencedetect=noise=-40dB:d=0.3` 应零输出（全片无 >0.3s 静音）；拼接点前后 0.05s RMS 连续。
+
+## 10. 去除 AI 生成水印（用户默认规则）
+- 用户要求（2026-12-16 定为默认）：画面不得出现「AI生成」字样。
+- 水印来源两处，**都要处理**：
+  1. AI 生成图片右下角的平台水印「AI生成 / WORKBUDDY>」；
+  2. 叠加层脚本里手写的角标（如 `make_overlays.py` 里的 `d.text(... "AI 生成 · ...")`）——直接删掉该行。
+- 图片水印抹除（`remove_watermark.py` 模式）：
+  - 先用像素分析定位文字包围盒（浅灰白：三通道亮度高且彼此接近，实测 2016×1152 图上为 `x[1881,2004] y[1084,1140]`）。
+  - 水印位于右下角深色虚化区，其**正左方**为同质感干净背景。取左侧紧邻窄竖条（宽约 40–50px）**横向拉伸**到覆盖宽度，比"取上方平移"更自然（上方平移会把斜向纹理复制成重复条纹）。
+  - 羽化蒙版：中间实心、最外 ~2px 渐隐；覆盖框四边各外扩 ~6px 吃干净文字。
+  - **务必先备份原图到 `_wm_orig/`，脚本每次从备份读取**，避免重复运行累积损坏。
+  - 验收：覆盖区残余亮像素数应为 0（像素检测），再抽帧人眼确认无残影。

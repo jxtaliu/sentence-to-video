@@ -19,6 +19,12 @@ agent_created: true
 5. **交付前必须跑 `check_delivery.py` 并全部 PASS**，并抽 1–2 帧亲眼看字幕渲染。
 6. 交付文件一律 `YYYYMMDD-` 前缀目录；同主题的稿、成片、资产放在同一目录下。
 7. 如实告知限制（哪步只能抽检、未自动校验），不夸大。
+8. **Rap / 说唱类视频默认规则（用户 2026-12-16 定为默认，不可忘记）**：
+   - 不要前奏，视频第一帧必须直接进入说唱人声；
+   - 中间不得出现无人声的空白段；
+   - 各片段衔接必须紧凑。
+   - 落地方法：音乐生成后用 faster-whisper 词级转写定位真实人声边界（传 numpy 数组绕开 av 的 `metadata_errors` 冲突），裁掉前奏与纯音乐间奏后紧凑拼接，再按新时间轴重排镜头与字幕；用 `silencedetect` 验证全片无 >0.3s 静音。详见 `references/troubleshooting.md`。
+9. **画面不得出现「AI生成」字样（用户 2026-12-16 定为默认）**：AI 生成图片右下角的平台水印（"AI生成 / WORKBUDDY>"）必须在合成前抹除；叠加层也禁止写"AI 生成"角标。抹除方法见 `references/troubleshooting.md`。
 
 ## 环境与约定
 - `$PY` = 已安装 `edge-tts` 的 Python 解释器。WorkBuddy 环境中为自带解释器（`%USERPROFILE%/.workbuddy/binaries/python/envs/default/Scripts/python.exe`；系统默认 python 通常没装 edge-tts）；其他环境用装了 `edge-tts` 的 `python` 即可。
@@ -187,7 +193,7 @@ agent_created: true
 
 - 语速：`+10%` 推荐（约 250 字/分）；`+0%` 更从容但总时长约 +10%。
 - 用户要试听：`"$PY" "$SD/voice_audition.py" --project .` → 5 条样本到 `assets/voice_test/`（含一条 +0% 对照），present_files 让用户听并选；选后改 meta 重跑（阶段 6 第 2 行）。
-- 用户想要 Rap / 唱歌 / 背景音乐：本 skill 只做旁白口播，直接说明不支持，不要假装能做。
+- 用户想要 Rap / 唱歌 / 背景音乐：本 skill 主线只做旁白口播，直接说明不支持，不要假装能做。若确需 Rap 视频（用户 2026-12-16 有成功先例），走独立流程：Suno/Flova 生成歌曲 → 词级转写定位人声 → 按铁律 8 去前奏与空白、紧凑拼接 → AI 背景图并按铁律 9 去水印 → 镜头/字幕按新时间轴重排 → ffmpeg 合成。
 
 ## 画幅与风格
 
