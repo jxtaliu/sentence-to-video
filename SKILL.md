@@ -23,8 +23,9 @@ agent_created: true
    - 不要前奏，视频第一帧必须直接进入说唱人声；
    - 中间不得出现无人声的空白段；
    - 各片段衔接必须紧凑。
-   - **歌曲生成先只出 1–2 版（默认 1 版），不要一次生成 4 版备选；不够好再逐版补生成。** Suno 5 每版扣 5 积分（Flova 平台，账户积分有限），4 版即 20 积分。
-   - 落地方法：音乐生成后用 faster-whisper 词级转写定位真实人声边界（传 numpy 数组绕开 av 的 `metadata_errors` 冲突），裁掉前奏与纯音乐间奏后紧凑拼接，再按新时间轴重排镜头与字幕；用 `silencedetect` 验证全片无 >0.3s 静音。详见 `references/troubleshooting.md`。
+   - **歌曲生成先只出 1–2 版，不够好再逐版补生成，不要一次生成 4 版备选。**
+   - **歌曲生成默认走 Mureka 国内站（`mureka.cn`，用户 2026-12-16 定为默认）**：用浏览器自动化操作网页（用户 Pro 会员，已登录，通常无需其操作）。一次创作默认出 2 版、扣 60 金币，符合上述成本策略。完整操作流程见 `references/mureka-web-music.md`。不再用 Flova 的 Suno 5。
+   - 落地方法：拿到 MP3 后用 faster-whisper 词级转写定位真实人声边界（传 numpy 数组绕开 av 的 `metadata_errors` 冲突），裁掉前奏与纯音乐间奏后紧凑拼接，再按新时间轴重排镜头与字幕；用 `silencedetect` 验证全片无 >0.3s 静音。详见 `references/troubleshooting.md`。
 9. **画面不得出现「AI生成」字样（用户 2026-12-16 定为默认）**：AI 生成图片右下角的平台水印（"AI生成 / WORKBUDDY>"）必须在合成前抹除；叠加层也禁止写"AI 生成"角标。抹除方法见 `references/troubleshooting.md`。
 10. **所有视频右上角必须加 Logo（用户 2026-12-16 定为默认）**：默认字样「理科Rap社」，每条视频单独存自己的配置里（口播＝`segments.json` 的 `meta.brand`；Rap＝`assets/shots.json` 的 `logo` 字段）。用户要换字样时，只改那一条视频的这一个字段即可，不要全局改脚本。生成时读该字段渲染右上角；留空则不加。
 
@@ -196,7 +197,7 @@ agent_created: true
 
 - 语速：`+10%` 推荐（约 250 字/分）；`+0%` 更从容但总时长约 +10%。
 - 用户要试听：`"$PY" "$SD/voice_audition.py" --project .` → 5 条样本到 `assets/voice_test/`（含一条 +0% 对照），present_files 让用户听并选；选后改 meta 重跑（阶段 6 第 2 行）。
-- 用户想要 Rap / 唱歌 / 背景音乐：本 skill 主线只做旁白口播，直接说明不支持，不要假装能做。若确需 Rap 视频（用户 2026-12-16 有成功先例），走独立流程：Suno/Flova 生成歌曲 → 词级转写定位人声 → 按铁律 8 去前奏与空白、紧凑拼接 → AI 背景图并按铁律 9 去水印 → 镜头/字幕按新时间轴重排 → ffmpeg 合成。
+- 用户想要 Rap / 唱歌 / 背景音乐：本 skill 主线只做旁白口播，直接说明不支持，不要假装能做。若确需 Rap 视频（用户 2026-12-16 有成功先例），走独立流程：**Mureka 网页自动生成歌曲（见 `references/mureka-web-music.md`）** → 词级转写定位人声 → 按铁律 8 去前奏与空白、紧凑拼接 → AI 背景图并按铁律 9 去水印 → 镜头/字幕按新时间轴重排 → ffmpeg 合成。
 
 ## 画幅与风格
 
@@ -220,3 +221,4 @@ agent_created: true
 ## 参考文档（按需读取）
 - `references/troubleshooting.md`：各踩坑根因、原理、修复方式（字幕、拼接、响度、词级停顿、edge-tts API）。
 - `references/schema-and-commands.md`：`segments.json` 全字段、脚本参数速查、交付物目录结构。
+- `references/mureka-web-music.md`：**歌曲/Rap 音乐生成默认平台**——Mureka 网页自动化的完整操作流程、计费、下载路径、风格提示词模板。凡要生成音乐先读此文档。
