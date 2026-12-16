@@ -8,7 +8,7 @@
 {
   "meta": {
     "title": "西汉六帝",            // 主题名：目录名与成片文件名的一部分
-    "brand": "西 汉 六 帝",          // 画面右上品牌字（可留空）
+    "brand": "理科Rap社",            // 画面右上角 Logo 字样（默认；每条视频单独设，换字样只改此项后重渲）
     "footer": "中国历史 · 西汉",     // 画面左下页脚字（9:16 不显示页脚）
     "aspect": "16:9",               // "16:9" | "9:16"
     "style": "dark",                // "dark" | "techblue" | "minimal" | "warm"
@@ -34,6 +34,7 @@
 
 - `meta` 缺失字段由 `_common.DEFAULT_META` 补全（title/voice/rate/aspect/style/date 等）。
 - `title` / `brand` / `footer` 写入 HTML 前会做转义；文案里可出现 `《》""` 等标点，不要塞 HTML 标签。
+- **右上角 Logo（默认规则）**：口播＝`meta.brand`（`new_project.py --brand` 默认「理科Rap社」）；Rap＝`assets/shots.json` 的顶层 `logo` 字段（`make_overlays.py` 读取渲染，留空则不加）。两者都是每条视频单独存，用户换字样时只改对应视频那一个字段，重渲画面即可，不动脚本。
 
 ## 二、风格 key 对照
 

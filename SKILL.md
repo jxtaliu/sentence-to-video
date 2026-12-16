@@ -25,6 +25,7 @@ agent_created: true
    - 各片段衔接必须紧凑。
    - 落地方法：音乐生成后用 faster-whisper 词级转写定位真实人声边界（传 numpy 数组绕开 av 的 `metadata_errors` 冲突），裁掉前奏与纯音乐间奏后紧凑拼接，再按新时间轴重排镜头与字幕；用 `silencedetect` 验证全片无 >0.3s 静音。详见 `references/troubleshooting.md`。
 9. **画面不得出现「AI生成」字样（用户 2026-12-16 定为默认）**：AI 生成图片右下角的平台水印（"AI生成 / WORKBUDDY>"）必须在合成前抹除；叠加层也禁止写"AI 生成"角标。抹除方法见 `references/troubleshooting.md`。
+10. **所有视频右上角必须加 Logo（用户 2026-12-16 定为默认）**：默认字样「理科Rap社」，每条视频单独存自己的配置里（口播＝`segments.json` 的 `meta.brand`；Rap＝`assets/shots.json` 的 `logo` 字段）。用户要换字样时，只改那一条视频的这一个字段即可，不要全局改脚本。生成时读该字段渲染右上角；留空则不加。
 
 ## 环境与约定
 - `$PY` = 已安装 `edge-tts` 的 Python 解释器。WorkBuddy 环境中为自带解释器（`%USERPROFILE%/.workbuddy/binaries/python/envs/default/Scripts/python.exe`；系统默认 python 通常没装 edge-tts）；其他环境用装了 `edge-tts` 的 `python` 即可。
@@ -56,6 +57,7 @@ agent_created: true
 
 - 风格推荐按题材自动给：历史人文→深色质感；AI/科技→科技蓝；课程知识→极简白；成长陪伴→暖色卡片。
 - 音色与语速**默认**：云健 `zh-CN-YunjianNeural` + `+10%`。仅当用户主动提到"声音/音色/语速/男声/女声"时才问，见「音色与语速」节。
+- 右上角 Logo **默认**「理科Rap社」，每条视频单独存（`meta.brand` / Rap 的 `shots.json.logo`），不需逐条问；用户说"换 Logo / 改字样"时，只改对应视频的那一个字段再重渲。
 - 用户说"你定 / 随便 / 按推荐"：直接用推荐值，回复里一句话列明（"已按推荐配置：横屏 16:9 + 深色质感 + 云健男声 + 约 2 分钟"）。
 - 用户给 PPT：先解包提文字（PPTX 即 zip，解 `ppt/slides/slideN.xml`），逐页转要点、不逐字念；本机无 PowerPoint，无法原样截图，写稿前要告知"画面会重新排版，不是页面 1:1 复刻"。
 - 用户给现成脚本：直接进入阶段 1 的"审校呈现"（把用户稿分段整理成稿交其确认，或直接问是否照稿执行）。
@@ -199,7 +201,8 @@ agent_created: true
 
 - 画幅：`16:9`（1920×1080）或 `9:16`（1080×1920）。同主题两版：复制项目目录 → 改 meta.aspect → `gen_frames.py` + `compose_video.py`（音频与时间轴可直接复制复用）。
 - 风格 key：`dark` 深色质感 / `techblue` 科技蓝 / `minimal` 极简白 / `warm` 暖色卡片。
-- meta 其他项：`brand`（画面右上品牌字，可空）、`footer`（左下页脚字；9:16 不显示页脚，仅右上页码）、`gap`（段间停顿秒，默认 0.35）、`loudness`（目标响度，默认 -16）。
+- meta 其他项：`brand`（右上角 Logo 字样，默认「理科Rap社」；每条视频单独存，换字样只改此项后重渲画面）、`footer`（左下页脚字；9:16 不显示页脚，仅右上页码）、`gap`（段间停顿秒，默认 0.35）、`loudness`（目标响度，默认 -16）。
+- Rap 视频的 Logo 不在 meta，改 `assets/shots.json` 的 `logo` 字段（`make_overlays.py` 读取渲染；默认「理科Rap社」，留空则不加）。
 
 ## 排错速查（详细原理见 references/troubleshooting.md）
 

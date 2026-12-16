@@ -75,3 +75,11 @@
   - 羽化蒙版：中间实心、最外 ~2px 渐隐；覆盖框四边各外扩 ~6px 吃干净文字。
   - **务必先备份原图到 `_wm_orig/`，脚本每次从备份读取**，避免重复运行累积损坏。
   - 验收：覆盖区残余亮像素数应为 0（像素检测），再抽帧人眼确认无残影。
+
+## 11. 右上角 Logo（用户默认规则）
+- 用户要求（2026-12-16 定为默认）：所有视频右上角加 Logo「理科Rap社」，且换字样要方便。
+- 用户选择的实现方式：**每条视频单独存**，不用全局文件。两条流程各读自己的字段：
+  - 口播：`segments.json` 的 `meta.brand`；`new_project.py --brand` 默认已是「理科Rap社」，`_common.DEFAULT_META.brand` 也补该默认；`gen_frames.py` 渲染 `.brand` 到右上角。换字样＝改该项目 `meta.brand` → 重跑 `gen_frames.py` + `compose_video.py`。
+  - Rap：`assets/shots.json` 顶层 `logo` 字段；`make_overlays.py` 读 `_cfg.get("logo","理科Rap社")` 渲染右上角（圆角底 + 霓虹描边）。换字样＝改 `shots.json.logo` → 重跑 `make_overlays.py` + `compose.py`。
+- 别把字样写死在脚本里；留空（`""`）则该条视频不加 Logo。
+- Logo 必须放右上角、不遮挡主标题与底部字幕；字号约 34、带半透明深色底，深浅背景都看得清。

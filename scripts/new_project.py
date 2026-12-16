@@ -38,7 +38,7 @@ def main():
     ap.add_argument("--style", default="dark", choices=["dark", "techblue", "minimal", "warm"])
     ap.add_argument("--voice", default="zh-CN-YunjianNeural")
     ap.add_argument("--rate", default="+10%")
-    ap.add_argument("--brand", default="", help="画面右上角品牌字，如 西 汉 六 帝")
+    ap.add_argument("--brand", default="理科Rap社", help="画面右上角 Logo 字样（默认理科Rap社；每条视频单独设，换字样改项目 segments.json 的 meta.brand）")
     ap.add_argument("--footer", default="", help="画面左下角页脚字，如 中国历史 · 西汉")
     ap.add_argument("--loudness", type=float, default=-16.0, help="目标响度 LUFS（默认 -16）")
     args = ap.parse_args()

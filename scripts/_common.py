@@ -11,7 +11,7 @@ STYLES = ("dark", "techblue", "minimal", "warm")
 
 DEFAULT_META = {
     "title": "未命名",
-    "brand": "",
+    "brand": "理科Rap社",   # 右上角 Logo 默认字样（用户 2026-12-16 定；每条视频可单独改 meta.brand）
     "footer": "",
     "aspect": "16:9",
     "style": "dark",
