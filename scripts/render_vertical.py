@@ -114,18 +114,21 @@ def draw_center(d, text, y, fnt, fill, stroke_w=0, stroke_fill=None,
 def draw_multiline(d, xy, text, fnt, fill, max_w=None, line_gap=8):
     """绘制多行文本（PIL 的 text() 不支持 \\n，需逐行 draw）。
 
-    返回实际占用高度。max_w 给定时按字符宽度粗略折行（中文按字数估宽）。
+    返回实际占用高度。max_w 为**像素**宽度，按字符实际像素宽折行
+    （中文按字号算，西文按 0.55 倍字号算），与 card_compare 的行数预估口径一致。
+    空行按一个行高计（与预估口径一致）。
     """
     x, y = xy
     line_h = fnt.size + line_gap
+
+    def w_of(s):
+        return sum((1.0 if ord(ch) > 0x2E80 else 0.55) * fnt.size for ch in s)
+
     for para in str(text).split("\n"):
         if not para:
             y += line_h
             continue
         if max_w:
-            # 中文按 1.0 字宽、西文按 0.55 字宽估算
-            def w_of(s):
-                return sum(1.0 if ord(ch) > 0x2E80 else 0.55 for ch in s)
             lines, buf = [], ""
             for ch in para:
                 if w_of(buf + ch) > max_w and buf:
@@ -139,6 +142,33 @@ def draw_multiline(d, xy, text, fnt, fill, max_w=None, line_gap=8):
             d.text((x, y), ln, font=fnt, fill=fill)
             y += line_h
     return y - xy[1]
+
+
+def count_multiline_lines(text, fnt, max_w=None):
+    """统计 draw_multiline 会渲染多少行（与绘制口径完全一致）。"""
+    line_h = fnt.size + 8
+
+    def w_of(s):
+        return sum((1.0 if ord(ch) > 0x2E80 else 0.55) * fnt.size for ch in s)
+
+    n = 0
+    for para in str(text).split("\n"):
+        if not para:
+            n += 1
+            continue
+        if max_w:
+            lines, buf = 0, ""
+            for ch in para:
+                if w_of(buf + ch) > max_w and buf:
+                    lines += 1
+                    buf = ch
+                else:
+                    buf += ch
+            lines += 1
+            n += lines
+        else:
+            n += 1
+    return n, line_h
 
 
 def card_base(title, subtitle, accent, footer, height=330):
@@ -280,24 +310,17 @@ def card_compare(cfg):
     """
     left = cfg.get("left", {})
     right = cfg.get("right", {})
-    # 预估正文行数，决定面板高度
+    # 预估正文行数（与 draw_multiline 口径完全一致），决定面板高度
     body_font = font(resolve_font(False), 26)
     col_w = (SAFE_R - 20 - (SAFE_L + 20)) // 2 - 40
 
-    def body_lines(data):
-        n = 0
-        for para in str(data.get("body", "")).split("\n"):
-            if not para:
-                n += 1
-                continue
-            w = sum(1.0 if ord(ch) > 0x2E80 else 0.55 for ch in para)
-            n += max(1, math.ceil(w / max(1, col_w / 26)))
-        return n
-
-    lines = max(body_lines(left), body_lines(right))
-    body_h = lines * (26 + 8)
-    # head 区 150 起 -> 正文底 + footer 区 56 + 上下留白
-    height = max(330, 150 + body_h + 96)
+    lines_l, line_h = count_multiline_lines(left.get("body", ""), body_font, col_w)
+    lines_r, _ = count_multiline_lines(right.get("body", ""), body_font, col_w)
+    lines = max(lines_l, lines_r)
+    body_h = lines * line_h
+    # 正文起点 = head 区之后（210），footer 占底部 46+16
+    BODY_TOP = 210
+    height = max(330, BODY_TOP + body_h + 76)
     img, d, panel, c = card_base(cfg["title"], cfg.get("subtitle", ""),
                                  cfg.get("accent", "amber"), cfg.get("footer", ""),
                                  height=height)
@@ -314,8 +337,68 @@ def card_compare(cfg):
     return img
 
 
+def card_quote(cfg):
+    """引文卡片：展示文献原句（大引号 + 出处），适合《原理》原文、判词、名言。
+
+    面板高度按引文行数自适应；引文下方标注出处与补充说明。
+    """
+    quote = str(cfg.get("quote", ""))
+    source = cfg.get("source", "")
+    note = cfg.get("note", "")
+    qf = font(resolve_font(True), 34)
+    qw = SAFE_R - SAFE_L - 80
+
+    def wrapped_lines(text, fnt, width):
+        lines = []
+        for para in str(text).split("\n"):
+            if not para:
+                continue
+            cur = ""
+            for ch in para:
+                w = 1.0 if ord(ch) > 0x2E80 else 0.55
+                cur_w = sum(1.0 if ord(o) > 0x2E80 else 0.55 for o in cur)
+                if cur_w + w > width and cur:
+                    lines.append(cur)
+                    cur = ch
+                else:
+                    cur += ch
+            if cur:
+                lines.append(cur)
+        return lines
+
+    qlines = wrapped_lines(quote, qf, qw / 34.0)
+    q_h = len(qlines) * (34 + 14)
+    # 大引号占位 + 引文 + 出处 + 补充
+    height = max(330, 120 + q_h + (60 if source else 0) + (56 if note else 0) + 90)
+    img, d, panel, c = card_base(cfg["title"], cfg.get("subtitle", ""),
+                                 cfg.get("accent", "amber"), "", height=height)
+
+    # 左侧竖线（引文装饰）
+    d.rounded_rectangle((panel[0] + 18, panel[1] + 130, panel[0] + 24, panel[3] - 60),
+                        radius=3, fill=c)
+    # 大引号
+    d.text((panel[0] + 36, panel[1] + 118), "“", font=font(resolve_font(True), 76),
+           fill=c)
+    # 引文正文
+    y = panel[1] + 200
+    for ln in qlines:
+        d.text((panel[0] + 40, y), ln, font=qf, fill=(245, 245, 245, 240))
+        y += 34 + 14
+    # 出处
+    if source:
+        d.text((panel[0] + 40, y + 10), source,
+               font=font(resolve_font(False), 28), fill=c)
+        y += 10 + 40
+    # 补充说明
+    if note:
+        d.text((panel[0] + 40, y + 6), note,
+               font=font(resolve_font(False), 26), fill=(235, 235, 235, 230))
+    return img
+
+
 CARD_BUILDERS = {"decay": card_decay, "flow": card_flow,
-                 "bars": card_bars, "compare": card_compare}
+                 "bars": card_bars, "compare": card_compare,
+                 "quote": card_quote}
 
 
 def render_charts(assets, fp_bold):

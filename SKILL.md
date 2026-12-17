@@ -47,6 +47,7 @@ agent_created: true
 22. **竖屏质检要能找到成片（2026-12-17 试跑立）**：竖屏 `compose_vertical.py` 按 `shots.json` 的 `title` 命名（`<日期>-<title>.mp4`），横屏按 `segments.json` 的 `meta.title` 命名（`<日期>-<title>-口播视频.mp4`）。`check_delivery.py` 已兼容两者（`resolve_final()`），也可用 `--video <路径>` 直接指定。改任一侧命名都要同步。
 23. **信息图卡片必须做溢出与重叠自检（2026-12-17 试跑立）**：卡片正文多行时，面板高度必须随内容自适应，否则正文会撑破面板与 footer 重叠；端点标签要按面板边界钳制，避免越出右边界。渲染后必须抽帧人眼确认。
 24. **配乐零成本自动生成（2026-12-17 立）**：竖屏 `compose_vertical.py` 与横屏 `mix_audio.py` 在缺少 `assets/bgm_raw.mp3` 时**自动调用 `make_bgm.py` 生成程序化垫底**，不再中断流程，技能可独立出片。程序化配乐刻意把频谱做成「低频强、人声区极弱、高频空气感中等」，并按 **LUFS −11.5** 对齐（不能只对齐 RMS，K 加权差约 3dB 会导致偏轻 6dB）。实测与真实管弦配乐成片的人声区能量差异 ≤0.1dB。`--bgm-mood` 可选 arc/calm/tense/rise/flat。
+25. **超长镜必须拆（2026-12-17 立）**：单镜 > 8 秒即视为留存风险点，必须拆。拆镜的切点**要用词级时间戳定位**，不能凭感觉：跑 `check_boundary.py --project . <段id>` 拿到每个词的边界与停顿，**优先选停顿 ≥150ms 的词后**（如逗号、句号处），保证语义完整。新镜之间背景图要**换掉**——同背景只换运镜，观众感知不到切镜。拆完复核时间轴无缝隙、无重叠，且最长镜应降到 7 秒以内。
 
 ## 环境与约定
 - `$PY` = 已安装 `edge-tts` 的 Python 解释器。WorkBuddy 环境中为自带解释器（`%USERPROFILE%/.workbuddy/binaries/python/envs/default/Scripts/python.exe`；系统默认 python 通常没装 edge-tts）；其他环境用装了 `edge-tts` 的 `python` 即可。
