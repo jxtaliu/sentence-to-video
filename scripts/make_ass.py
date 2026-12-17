@@ -26,6 +26,12 @@ def conv_time(a: str) -> str:
     return f"{int(h)}:{int(m):02d}:{float(s):05.2f}"
 
 
+def to_seconds(t: str) -> float:
+    """ASS 时间戳 0:00:05.30 -> 5.30（秒），用于数值比较。"""
+    h, m, s = t.strip().split(":")
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+
 def wrap_text(s: str, limit: int) -> str:
     """按标点智能折行，每行不超过 limit 个字符。"""
     out = []
@@ -73,9 +79,30 @@ def main():
         if len(lines) < 3 or "-->" not in lines[1]:
             continue
         a, b = lines[1].split("-->")
-        ts = f"{conv_time(a)} --> {conv_time(b)}"
         text = "".join(lines[2:]).replace("\n", "")
-        cues.append((ts, wrap_text(text, wrap_limit)))
+        cues.append((conv_time(a), conv_time(b), wrap_text(text, wrap_limit)))
+
+    # 消除相邻字幕的时间重叠：edge-tts 输出的 VTT 边界会轻微交叠
+    # （实测每段末尾约 50ms），两条字幕同时显示会出现叠影。
+    # 规则：每条字幕的结束时间 = 下一条的开始时间 - GAP；若已不足 GAP 则保持原结束时间。
+    GAP = 0.03
+    fixed = []
+    for i, (start, end, text) in enumerate(cues):
+        if i + 1 < len(cues):
+            next_start = to_seconds(cues[i + 1][0])
+            start_s = to_seconds(start)
+            end_s = to_seconds(end)
+            new_end_s = min(end_s, next_start - GAP)
+            if new_end_s <= start_s:   # 防止被压成零长度
+                new_end_s = end_s
+            hh = int(new_end_s // 3600)
+            mm = int((new_end_s % 3600) // 60)
+            ss = new_end_s % 60
+            new_end = f"{hh}:{mm:02d}:{ss:05.2f}"
+        else:
+            new_end = end
+        fixed.append((start, new_end, text))
+    cues = fixed
 
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -92,8 +119,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     with (base / "subs.ass").open("w", encoding="utf-8", newline="\n") as f:
         f.write(header)
-        for ts, text in cues:
-            start, end = ts.split(" --> ")
+        for start, end, text in cues:
             f.write(f"Dialogue: 0,{start},{end},Default,,0,0,0,,{text}\n")
 
     print(f"ASS written: {len(cues)} cues (font={font_size}, wrap={wrap_limit}, {W}x{H})")

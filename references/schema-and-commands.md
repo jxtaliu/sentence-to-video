@@ -69,19 +69,55 @@
 ├── <YYYYMMDD>-<主题>-口播稿定稿.md      # 审校后定稿脚本
 ├── <YYYYMMDD>-<主题>-口播视频.mp4       # 成片（H.264+AAC 48kHz，25fps）
 └── video/
-    ├── segments.json                    # 唯一数据源
+    ├── segments.json                    # 文案与 meta 的唯一数据源
+    ├── subs_clean.srt / subs.ass       # 字幕中间产物
     └── assets/
         ├── audio/     segNN.mp3、segNN.vtt（每段配音与句级字幕）
         ├── narration.mp3 / narration.vtt（拼接后的整轨旁白与字幕）
         ├── timeline.json                  # 每段 start/duration/end + total_duration
-        ├── html/shotNN.html               # 每镜头的渲染页
-        ├── frames/shotNN.png              # 每镜头画面（1920x1080 或 1080x1920）
+        ├── bg/bgNN.png                    # AI 电影级背景图（多镜模式）
+        ├── html/shotNN.html               # 静态信息图渲染页（静态主线）
+        ├── frames/shotNN.png              # 画面帧（静态主线 / 多镜模式）
+        ├── overlays/ovNN.png              # 标题叠加层（多镜模式）
+        ├── shots.json                     # 镜头表（多镜模式，见下）
         ├── segments_video/segNN.mp4       # 每镜头运镜片段
-        ├── subs_clean.srt / subs.ass      # 字幕中间产物
+        ├── bgm_raw.mp3                    # 原始 BGM
+        ├── sfx.wav                        # 合成音效层
+        ├── audio_mix.m4a                  # 三层混音结果
         ├── video_silent.mp4 / video_concat.txt
         ├── voice_test/                    # 音色试听样本（可选）
         └── check_boundary 无产物（纯打印）
 ```
+
+## 四之二、镜头表 shots.json 结构（多镜模式）
+
+短视频用 `shots_render.py` 渲染时，画面数据来自 `assets/shots.json`：
+
+```json
+{
+  "shots": [
+    { "id": 1, "start": 0.0, "cut": 3.0, "img": "bg01_intro.png",
+      "label": "第一幕 · 开场", "title": "主标题", "subtitle": "副标题",
+      "bullet": "底部要点", "accent": "亮点文字",
+      "motion": "in" }
+  ],
+  "logo": "理科Rap社"
+}
+```
+
+| 字段 | 含义 | 约束 |
+|---|---|---|
+| `id` | 镜头序号（从 1 连续） | 用于文件名 `ovNN.png` / `segNN.mp4` |
+| `start` | 起始秒 | 等于上一镜的 `cut` |
+| `cut` | **结束秒** | 必须落在 `narration.vtt` 的句子边界上，保证音画同步换镜 |
+| `img` | 背景图文件名 | 位于 `assets/bg/` |
+| `label` | 左上角幕次标签 | ≤ 8 字 |
+| `title` / `subtitle` / `bullet` / `accent` | 主标题 / 副标题 / 底部要点 / 亮点 | 超长自动缩字号 |
+| `motion` | 运镜 | `in` 推近 / `out` 拉远 / `left` 左移 / `right` 右移 |
+| `logo`（顶层） | 右上角 Logo 字样 | 留空则不加 |
+
+**设计约束（铁律 11）**：平均每镜 ≤ 12 秒；前 20 秒至少切 4 次；
+高潮段时长 ≥ 最长铺垫段。
 
 ## 五、时长与字数换算（写稿估算用）
 
