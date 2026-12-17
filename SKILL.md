@@ -64,9 +64,13 @@ agent_created: true
 | 5 质检 + 交付 | check_delivery → present_files → 交付话术（含发布配套） | 看成片、提意见 | 1 分钟 |
 
 > **阶段 2.5 是短视频的关键**：不做镜头表就退化成"一段文案 = 一张静止画面"，
-> 违反铁律 11 的镜头密度要求。用 `scripts/shots_render.py` 渲染多镜。
-> 静态信息图风格（deep/techblue/minimal/warm）走主线 `gen_frames.py`；
-> 多镜 + AI 电影级背景图走 `shots_render.py`。
+> 违反铁律 11 的镜头密度要求。
+>
+> **两条画面路线（阶段 0 由用户选，详见 `references/cinematic-playbook.md` 第一节）**：
+> - **路线 A 静态信息图**：`gen_frames.py`（dark/techblue/minimal/warm 4 风格）→ `compose_video.py`。零成本、确定性。
+> - **路线 B 电影风**：ImageGen 生成背景图 → 去水印 → 镜头表 `shots.json` → `render_vertical.py`（叠加层+信息图卡片）→ `sfx_vertical.py` → `compose_vertical.py`。适合人物故事/强叙事。
+>   - 横屏多镜（16:9）可用 `shots_render.py`；**竖屏电影风（9:16）必须用上述 4 脚本链路**，安全区/字号/混音参数完全不同。
+>   - 用户说「电影风/大片/画面震撼/人物故事」→ 走 B；无特别要求 → 走 A。
 
 ## 阶段 0：收集参数（交互要点）
 
@@ -77,9 +81,11 @@ agent_created: true
 | 内容来源 | ① 我给你题目，你来写稿（推荐） ② 我直接给脚本/文案 ③ 我给 PPT/文章，你先提炼 |
 | 时长 | ① 约 2 分钟（推荐） ② 1 分钟以内 ③ 3–5 分钟 ④（用户可自由输入） |
 | 画幅 | ① 横屏 16:9（推荐：公众号/B站/电脑端） ② 竖屏 9:16（视频号/抖音/小红书） ③ 两版都要 |
-| 风格 | ① 深色质感（历史/深度/个人品牌） ② 科技蓝（AI/技术/趋势） ③ 极简白（知识/课程/观点） ④ 暖色卡片（成长/故事/陪伴） |
+| 画面路线 | ① 静态信息图（推荐：零成本、确定性、4 风格） ② 电影风（AI 背景图 + 多镜 + 信息图卡片，需 ImageGen，适合人物故事/强叙事） |
+| 风格（仅路线①） | ① 深色质感（历史/深度/个人品牌） ② 科技蓝（AI/技术/趋势） ③ 极简白（知识/课程/观点） ④ 暖色卡片（成长/故事/陪伴） |
 
-- 风格推荐按题材自动给：历史人文→深色质感；AI/科技→科技蓝；课程知识→极简白；成长陪伴→暖色卡片。
+- 画面路线推荐：用户提到「电影风/大片/人物对决/历史故事/画面震撼」→ 选路线 B 电影风；否则默认路线 A。
+- 风格推荐按题材自动给（仅路线 A）：历史人文→深色质感；AI/科技→科技蓝；课程知识→极简白；成长陪伴→暖色卡片。
 - 音色与语速**默认**：云健 `zh-CN-YunjianNeural` + `+10%`。仅当用户主动提到"声音/音色/语速/男声/女声"时才问，见「音色与语速」节。
 - 右上角 Logo **默认**「理科Rap社」，每条视频单独存（`meta.brand` / Rap 的 `shots.json.logo`），不需逐条问；用户说"换 Logo / 改字样"时，只改对应视频的那一个字段再重渲。
 - 用户说"你定 / 随便 / 按推荐"：直接用推荐值，回复里一句话列明（"已按推荐配置：横屏 16:9 + 深色质感 + 云健男声 + 约 2 分钟"）。
@@ -154,18 +160,39 @@ agent_created: true
 
 ## 阶段 3：画面渲染
 
+**路线 A · 静态信息图**（默认）：
 ```bash
 "$PY" "$SD/gen_frames.py" --project .
 ```
 - 产出 `assets/frames/shotNN.png`。**自检**：ViewImage 看第 1 帧和标题最长的一帧，确认无文字溢出、无占位符残留（`grep "__" assets/html/shot01.html` 应为 0）、风格符合预期。
 - 改画面文字：只改 segments.json 的 label/title/subtitle/bullet/accent → `gen_frames.py --project . [id...]` → 重新 `compose_video.py`。
 
+**路线 B · 电影风**（详见 `references/cinematic-playbook.md`）：
+```bash
+# B1. 生成 N 张 9:16 背景图（ImageGen）→ 去水印 → 归一化 1080×1920
+"$PY" "$SD/remove_watermark.py" ...        # 抹除 AI 水印（铁律9）
+# B2. 写 assets/shots.json（切点落 VTT 句子边界）+ 可选 assets/charts.json
+# B3. 叠加层 + 信息图卡片
+"$PY" "$SD/render_vertical.py" --project . --no-ai-label
+# B4. 音效层（自动读镜头表 cut 对齐）
+"$PY" "$SD/sfx_vertical.py" --project .
+```
+- 竖屏安全区 X60–885 / Y270–1248；字幕 88px/折行8字/图表 Y450，抽帧确认不重叠。
+- 去水印后背景图放 `assets/bg/`；画面内不写 AI 角标，合规靠发布页声明。
+
 ## 阶段 4：合成
 
+**路线 A**：
 ```bash
 "$PY" "$SD/compose_video.py" --project .
 ```
 自动完成：逐段缓慢推近运镜 → 拼接 → 字幕转 ASS（自动折行）→ 烧录字幕 → 自动测量响度并标准化到 `meta.loudness`（默认 -16 LUFS，峰值 ≤ -1.5 dBTP）→ 输出 `<输出>/<日期>-<主题>/<日期>-<主题>-口播视频.mp4`。约 1–3 分钟。
+
+**路线 B（竖屏电影风）**：
+```bash
+"$PY" "$SD/compose_vertical.py" --project . [--total 38] [--loudness -14]
+```
+自动完成：4 运镜 + 背景/叠加层/卡片拼接 → 竖屏字幕（88px/8字折行）→ 三层混音（人声 loudnorm + BGM EQ 避让 + 音效）→ 整体标准化 -14 LUFS → 输出 mp4。片长默认读 `assets/timeline.json`，不做 atempo 变速。
 
 ## 阶段 5：质检 + 交付
 
@@ -253,6 +280,7 @@ agent_created: true
 - `references/mureka-web-music.md`：**歌曲/Rap 音乐生成默认平台**——Mureka 网页自动化的完整操作流程、计费、下载路径、风格提示词模板。凡要生成音乐先读此文档。
 - `references/retention-playbook.md`：**短视频留存与发布方法论**——成片审核清单（留存线+质量线）、镜头密度标准、标题定稿法、画幅适配、混音方法论、多音字诊断、水印去除、音效合成、执行顺序、发布时机与平台分发、AIGC 合规。**做短视频或发版前必读。**
 - `references/cover-playbook.md`：**平台封面规格与制作**——抖音 3:4 / 横封面 4:3 / 横屏 16:9 的选择、从竖屏底图裁切+文字重排、品牌单一配置点、通用脚本用法。**做发布物料前必读。**
+- `references/cinematic-playbook.md`：**电影风视频制作手册**——与静态信息图并列的两条画面路线选择、ImageGen 背景图→去水印→归一化、竖屏安全区硬参数、shots.json/charts.json 结构、4 种信息图卡片、运镜/字幕/混音踩坑（双重变速、EQ 避让、字幕图表避让）、交付自检。**做电影风视频前必读。**
 
 ## 脚本速查
 
@@ -272,3 +300,6 @@ agent_created: true
 | `check_delivery.py` | 交付质检（规格/时长/响度/峰值） |
 | `voice_audition.py` | 音色试听 |
 | `make_cover.py` | **平台封面生成器**：从竖屏底图裁 3:4 / 4:3，主标/副标/品牌角标一键出图 |
+| `render_vertical.py` | **竖屏电影风叠加层+信息图卡片**：Logo/标题/副标/要点条 + 4 种卡片(decay/flow/bars/compare)，读 shots.json/charts.json |
+| `compose_vertical.py` | **竖屏电影风成片合成**：4运镜+拼接+竖屏字幕+EQ避让三层混音，-14 LUFS |
+| `sfx_vertical.py` | **竖屏音效层**（配置驱动）：嗡鸣/转场whoosh(读cut)/低频脉冲/可配置accents事件，零成本 |

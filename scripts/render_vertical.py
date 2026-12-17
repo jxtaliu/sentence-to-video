@@ -1,0 +1,329 @@
+# -*- coding: utf-8 -*-
+"""竖屏电影风 · 叠加层与信息图卡片渲染器（1080x1920 通用版）。
+
+用法:
+    python render_vertical.py --project <video目录> [--logo 理科Rap社]
+    python render_vertical.py --project . --no-ai-label
+
+产出:
+    assets/overlays/ovNN.png   每镜叠加层（Logo + 标题 + 副标题 + 要点条）
+    assets/charts/<name>.png   信息图卡片（若 assets/charts.json 存在）
+
+【竖屏安全区（TikTok/Reels/抖音 公共安全框交集）】
+    顶部 270px / 底部 672px / 左侧 60px / 右侧 195px 被平台 UI 遮挡。
+    所有文字与图表必须落在 X 60–885、Y 270–1248 核心区内。
+    Logo 右上角但右边界压到 885 以内，避开点赞栏。
+
+【画面信息层级】
+    只保留：Logo + 主标题 + 副标题 + 要点条 + 口播字幕。
+    禁止幕次标签（钩子/反转）、段号、页脚、AI 生成角标等制作术语（铁律 17）。
+    AI 合规改用发布页勾选「内容由 AI 生成」，不在画面写字（铁律 9）。
+
+【信息图卡片 charts.json 结构（可选）】
+{
+  "charts": [
+    {"name":"chart_dc", "title":"直流输电", "subtitle":"电压一路掉，处处要建站",
+     "type":"decay", "accent":"amber", "footer":"送得越远，电压掉得越多"},
+    {"name":"chart_ac", "title":"交流输电", "subtitle":"一次升压，送到几百公里外",
+     "type":"flow", "accent":"cyan", "footer":"一次升压，全程输送"}
+  ]
+}
+  type: decay 衰减曲线 / flow 直线流程 / bars 柱状对比 / compare 左右对比
+  accent: amber / cyan / green / red
+  卡片固定在 CHART_Y（默认450），与字幕区（约 Y1020+）错开，避免重叠（铁律 18）。
+
+【镜头表 shots.json】
+  每镜 title/subtitle/bullet/logo 字段驱动叠加层；chart 字段指向 charts.json 里的 name，
+  有 chart 的镜头不画标题与要点条，避免与卡片打架。兼容旧字段名 safe。
+"""
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+try:
+    from PIL import Image, ImageDraw, ImageFont
+except ImportError:
+    sys.exit("[ERROR] 需要 Pillow，请用已装依赖的 Python 解释器")
+
+W, H = 1080, 1920
+SAFE_L, SAFE_R = 60, 885
+SAFE_T, SAFE_B = 270, 1248
+CHART_Y = 450       # 卡片顶部；字幕约 Y1020 起，留足余量
+SUB_TOP = 1020      # 字幕区上界（供自检参考，实际字幕由合成脚本烧录）
+
+COLORS = {
+    "amber": (255, 176, 46, 255),
+    "cyan": (0, 229, 255, 255),
+    "green": (57, 255, 136, 255),
+    "red": (255, 80, 90, 255),
+}
+WHITE = (255, 255, 255, 255)
+BLACK = (0, 0, 0, 255)
+
+
+def resolve_font(bold=False, override=None):
+    """跨平台字体解析；可用 --font-bold/--font-reg 覆盖。"""
+    if override:
+        return override
+    candidates = (
+        ["C:/Windows/Fonts/msyhbd.ttc", "C:/Windows/Fonts/msyh.ttc"] if bold
+        else ["C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/msyhbd.ttc"]
+    ) + [
+        "/System/Library/Fonts/PingFang.ttc",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
+        else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    for p in candidates:
+        if Path(p).exists():
+            return p
+    return None  # PIL 默认字体
+
+
+def font(path, size):
+    try:
+        return ImageFont.truetype(path, size) if path else ImageFont.load_default()
+    except OSError:
+        return ImageFont.load_default()
+
+
+def fit(text, size, max_w, bold=True, fp=None):
+    path = fp or resolve_font(bold)
+    while size > 20:
+        f = font(path, size)
+        bb = f.getbbox(text)
+        if bb[2] - bb[0] <= max_w:
+            return f
+        size -= 4
+    return font(path, 20)
+
+
+def draw_center(d, text, y, fnt, fill, stroke_w=0, stroke_fill=None,
+                glitch=False, x_center=None):
+    bb = d.textbbox((0, 0), text, font=fnt, stroke_width=stroke_w)
+    tw = bb[2] - bb[0]
+    x = (x_center if x_center else (SAFE_L + SAFE_R) // 2) - tw // 2
+    if glitch:
+        d.text((x - 5, y + 3), text, font=fnt, fill=(255, 0, 80, 130))
+        d.text((x + 5, y - 3), text, font=fnt, fill=(0, 200, 255, 130))
+    d.text((x, y), text, font=fnt, fill=fill,
+           stroke_width=stroke_w, stroke_fill=stroke_fill)
+
+
+def card_base(title, subtitle, accent, footer):
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    c = COLORS.get(accent, COLORS["cyan"])
+    panel = (SAFE_L + 20, CHART_Y, SAFE_R - 20, CHART_Y + 330)
+    d.rounded_rectangle(panel, radius=24, fill=(8, 14, 18, 235), outline=c, width=3)
+    d.text((panel[0] + 28, panel[1] + 22), title, font=font(resolve_font(True), 48), fill=c)
+    if subtitle:
+        d.text((panel[0] + 28, panel[1] + 80), subtitle,
+               font=font(resolve_font(False), 30), fill=(235, 235, 235, 225))
+    return img, d, panel, c
+
+
+def card_decay(cfg):
+    """衰减曲线：量值沿线下降，沿途多个节点（典型：直流输电）。"""
+    img, d, panel, c = card_base(cfg["title"], cfg.get("subtitle", ""),
+                                 cfg.get("accent", "amber"), cfg.get("footer", ""))
+    x0, x1 = panel[0] + 40, panel[2] - 40
+    y_line = panel[1] + 200
+    pts = []
+    for i in range(41):
+        t = i / 40
+        x = x0 + (x1 - x0) * t
+        y = y_line - 70 * math.exp(-3.2 * t) + 52 * t
+        pts.append((x, y))
+    d.line(pts, fill=c, width=8)
+    for i in range(4):
+        t = i / 3
+        x = x0 + (x1 - x0) * t
+        y = y_line - 70 * math.exp(-3.2 * t) + 52 * t
+        d.rectangle((x - 16, y + 14, x + 16, y + 54),
+                    fill=(120, 80, 20, 255), outline=c, width=3)
+        nlabel = cfg.get("node_label", "节点")
+        nf = font(resolve_font(False), 18)
+        nw = d.textbbox((0, 0), nlabel, font=nf)[2]
+        # 末节点贴面板右缘，标签整体钳制在面板内（末尾留 12px）
+        nx = min(max(x - nw // 2, panel[0] + 8), panel[2] - nw - 12)
+        d.text((nx, y + 60), nlabel, font=nf, fill=(255, 210, 140, 235))
+    if cfg.get("footer"):
+        d.text((x0, panel[3] - 46), cfg["footer"],
+               font=font(resolve_font(False), 28), fill=(255, 200, 120, 240))
+    return img
+
+
+def card_flow(cfg):
+    """直线流程：起点->终点，中段标注（典型：交流升压输电）。"""
+    img, d, panel, c = card_base(cfg["title"], cfg.get("subtitle", ""),
+                                 cfg.get("accent", "cyan"), cfg.get("footer", ""))
+    x0, x1 = panel[0] + 60, panel[2] - 60
+    y_line = panel[1] + 205
+    d.line((x0, y_line, x1, y_line), fill=c, width=9)
+    d.rectangle((x0 - 10, y_line - 58, x0 + 56, y_line + 8),
+                fill=(10, 60, 70, 255), outline=c, width=4)
+    d.text((x0 - 20, y_line + 16), cfg.get("start_label", "起点"),
+           font=font(resolve_font(True), 26), fill=c)
+    for i in range(4):
+        xx = x0 + 140 + i * 72
+        d.text((xx, y_line - 68), "↑", font=font(resolve_font(True), 36),
+               fill=(120, 255, 255, 230))
+    d.text((x0 + 112, y_line - 64), cfg.get("mid_label", "高压"),
+           font=font(resolve_font(True), 30), fill=(120, 255, 255, 235))
+    d.rectangle((x1 - 56, y_line - 18, x1 + 8, y_line + 48),
+                fill=(10, 60, 70, 255), outline=c, width=4)
+    d.text((x1 - 66, y_line + 56), cfg.get("end_label", "终点"),
+           font=font(resolve_font(True), 26), fill=c)
+    if cfg.get("footer"):
+        d.text((x0 + 100, panel[3] - 50), cfg["footer"],
+               font=font(resolve_font(False), 30), fill=(150, 245, 255, 245))
+    return img
+
+
+def card_bars(cfg):
+    """柱状对比：多个柱子的相对高低。"""
+    img, d, panel, c = card_base(cfg["title"], cfg.get("subtitle", ""),
+                                 cfg.get("accent", "green"), cfg.get("footer", ""))
+    items = cfg.get("items", [])
+    if not items:
+        return img
+    n = len(items)
+    gap = (panel[2] - panel[0] - 120) / n
+    base_y = panel[3] - 70
+    max_v = max(float(i.get("value", 1)) for i in items) or 1
+    for k, it in enumerate(items):
+        x = panel[0] + 60 + k * gap
+        h = int(180 * float(it.get("value", 1)) / max_v)
+        d.rectangle((x, base_y - h, x + gap * 0.55, base_y), fill=c)
+        d.text((x, base_y - h - 34), str(it.get("value", "")),
+               font=font(resolve_font(True), 30), fill=WHITE)
+        d.text((x, base_y + 8), str(it.get("label", "")),
+               font=font(resolve_font(False), 24), fill=(235, 235, 235, 230))
+    if cfg.get("footer"):
+        d.text((panel[0] + 40, panel[1] + 120), cfg["footer"],
+               font=font(resolve_font(False), 28), fill=(235, 235, 235, 235))
+    return img
+
+
+def card_compare(cfg):
+    """左右对比：两列并排文字。"""
+    img, d, panel, c = card_base(cfg["title"], cfg.get("subtitle", ""),
+                                 cfg.get("accent", "amber"), cfg.get("footer", ""))
+    left = cfg.get("left", {})
+    right = cfg.get("right", {})
+    half = (panel[2] - panel[0]) // 2
+    for col, data, xoff in ((0, left, panel[0] + 30), (1, right, panel[0] + half + 10)):
+        cc = COLORS.get(data.get("accent", "amber" if col == 0 else "cyan"))
+        d.text((xoff, panel[1] + 150), str(data.get("head", "")),
+               font=font(resolve_font(True), 40), fill=cc)
+        d.text((xoff, panel[1] + 210), str(data.get("body", "")),
+               font=font(resolve_font(False), 26), fill=(235, 235, 235, 230))
+    if cfg.get("footer"):
+        d.text((panel[0] + 30, panel[3] - 46), cfg["footer"],
+               font=font(resolve_font(False), 26), fill=(235, 235, 235, 235))
+    return img
+
+
+CARD_BUILDERS = {"decay": card_decay, "flow": card_flow,
+                 "bars": card_bars, "compare": card_compare}
+
+
+def render_charts(assets, fp_bold):
+    cfg_path = assets / "charts.json"
+    if not cfg_path.exists():
+        return 0
+    charts = json.loads(cfg_path.read_text(encoding="utf-8")).get("charts", [])
+    out = assets / "charts"
+    out.mkdir(exist_ok=True)
+    for c in charts:
+        builder = CARD_BUILDERS.get(c.get("type", "decay"))
+        if not builder:
+            print(f"  [WARN] 未知卡片类型 {c.get('type')}，跳过 {c.get('name')}")
+            continue
+        builder(c).save(out / f"{c['name']}.png")
+    print(f"  charts rendered: {len(charts)}", flush=True)
+    return len(charts)
+
+
+def render_overlay(shot, logo, ai_label, fp_bold, fp_reg, out_path):
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+
+    # AI 标识：默认不写画面（铁律 9）；仅在显式传入 ai_label 时渲染
+    if ai_label:
+        af = font(fp_bold, 30)
+        aw = d.textbbox((0, 0), ai_label, font=af)[2]
+        d.rounded_rectangle((SAFE_L, SAFE_T - 6, SAFE_L + aw + 34, SAFE_T + 56),
+                            radius=8, fill=(255, 255, 255, 235))
+        d.text((SAFE_L + 17, SAFE_T + 6), ai_label, font=af, fill=(0, 0, 0, 255))
+
+    # Logo 右上角，右边界压进 SAFE_R
+    if logo:
+        lf = font(fp_bold, 34)
+        lw = d.textbbox((0, 0), logo, font=lf)[2]
+        lx = min(SAFE_R, W - 80) - lw
+        d.rounded_rectangle((lx - 18, SAFE_T - 4, lx + lw + 18, SAFE_T + 58),
+                            radius=10, fill=(0, 0, 0, 175), outline=COLORS["green"], width=2)
+        d.text((lx, SAFE_T + 8), logo, font=lf, fill=COLORS["cyan"])
+
+    has_chart = bool(shot.get("chart") or shot.get("safe"))
+    if not has_chart:
+        title = shot.get("title", "")
+        if title:
+            tf = fit(title, 92, SAFE_R - SAFE_L - 20, bold=True, fp=fp_bold)
+            draw_center(d, title, 520, tf, WHITE, stroke_w=7, stroke_fill=BLACK, glitch=True)
+        subtitle = shot.get("subtitle", "")
+        if subtitle:
+            sf = fit(subtitle, 48, SAFE_R - SAFE_L - 20, bold=False, fp=fp_reg)
+            draw_center(d, subtitle, 630, sf, COLORS["cyan"], stroke_w=5, stroke_fill=BLACK)
+        bullet = shot.get("bullet", "")
+        if bullet:
+            bf = fit(bullet, 32, SAFE_R - SAFE_L - 60, bold=False, fp=fp_reg)
+            bw = d.textbbox((0, 0), bullet, font=bf)[2]
+            bx = (SAFE_L + SAFE_R) // 2 - bw // 2
+            d.rounded_rectangle((bx - 26, 930, bx + bw + 26, 988), radius=10,
+                                fill=(0, 0, 0, 185), outline=(57, 255, 136, 140), width=2)
+            d.text((bx, 940), bullet, font=bf, fill=(228, 255, 238, 255))
+
+    img.save(out_path)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="竖屏叠加层与信息图渲染器")
+    ap.add_argument("--project", default=".")
+    ap.add_argument("--logo", default=None, help="覆盖 shots.json 的 logo")
+    ap.add_argument("--ai-label", default=None,
+                    help="画面 AI 角标文字；默认取 shots.json，通常留空")
+    ap.add_argument("--no-ai-label", action="store_true", help="强制不写 AI 角标")
+    ap.add_argument("--font-bold", default=None)
+    ap.add_argument("--font-reg", default=None)
+    args = ap.parse_args()
+
+    base = Path(args.project).resolve()
+    assets = base / "assets"
+    cfg = json.loads((assets / "shots.json").read_text(encoding="utf-8"))
+    shots = cfg["shots"]
+    logo = args.logo if args.logo is not None else cfg.get("logo", "")
+    ai_label = cfg.get("ai_label", "")
+    if args.no_ai_label:
+        ai_label = ""
+    elif args.ai_label is not None:
+        ai_label = args.ai_label
+
+    fp_bold = resolve_font(True, args.font_bold)
+    fp_reg = resolve_font(False, args.font_reg)
+
+    ov_dir = assets / "overlays"
+    ov_dir.mkdir(exist_ok=True)
+    render_charts(assets, fp_bold)
+
+    for s in shots:
+        render_overlay(s, logo, ai_label, fp_bold, fp_reg,
+                       ov_dir / f"ov{int(s['id']):02d}.png")
+    print(f"OVERLAY_DONE overlays={len(shots)}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
