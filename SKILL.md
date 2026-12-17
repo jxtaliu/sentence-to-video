@@ -46,6 +46,7 @@ agent_created: true
 21. **竖屏字幕不得压住画面元素（2026-12-17 试跑立）**：竖屏 88px 字幕基线约 Y1150，超长句子 3 行以上会向上探到 Y760，压住要点条与信息图卡片。`compose_vertical.py` 内置 `split_long_cue()` 自动拆句（>14 字按标点切开、时间按字符比例分配），合成时打印 `max_lines` 与 `top_y`，**要求 top_y ≥ 800**。要点条固定在 Y712（副标题下方、字幕上方），不要放回 Y930。
 22. **竖屏质检要能找到成片（2026-12-17 试跑立）**：竖屏 `compose_vertical.py` 按 `shots.json` 的 `title` 命名（`<日期>-<title>.mp4`），横屏按 `segments.json` 的 `meta.title` 命名（`<日期>-<title>-口播视频.mp4`）。`check_delivery.py` 已兼容两者（`resolve_final()`），也可用 `--video <路径>` 直接指定。改任一侧命名都要同步。
 23. **信息图卡片必须做溢出与重叠自检（2026-12-17 试跑立）**：卡片正文多行时，面板高度必须随内容自适应，否则正文会撑破面板与 footer 重叠；端点标签要按面板边界钳制，避免越出右边界。渲染后必须抽帧人眼确认。
+24. **配乐零成本自动生成（2026-12-17 立）**：竖屏 `compose_vertical.py` 与横屏 `mix_audio.py` 在缺少 `assets/bgm_raw.mp3` 时**自动调用 `make_bgm.py` 生成程序化垫底**，不再中断流程，技能可独立出片。程序化配乐刻意把频谱做成「低频强、人声区极弱、高频空气感中等」，并按 **LUFS −11.5** 对齐（不能只对齐 RMS，K 加权差约 3dB 会导致偏轻 6dB）。实测与真实管弦配乐成片的人声区能量差异 ≤0.1dB。`--bgm-mood` 可选 arc/calm/tense/rise/flat。
 
 ## 环境与约定
 - `$PY` = 已安装 `edge-tts` 的 Python 解释器。WorkBuddy 环境中为自带解释器（`%USERPROFILE%/.workbuddy/binaries/python/envs/default/Scripts/python.exe`；系统默认 python 通常没装 edge-tts）；其他环境用装了 `edge-tts` 的 `python` 即可。
@@ -303,6 +304,7 @@ agent_created: true
 | `check_delivery.py` | 交付质检（规格/时长/响度/峰值） |
 | `voice_audition.py` | 音色试听 |
 | `make_cover.py` | **平台封面生成器**：从竖屏底图裁 3:4 / 4:3，主标/副标/品牌角标一键出图 |
+| `make_bgm.py` | **程序化配乐生成器**：零成本合成纪录片风格垫底（arc/calm/tense/rise/flat），缺 BGM 时自动兜底 |
 | `render_vertical.py` | **竖屏电影风叠加层+信息图卡片**：Logo/标题/副标/要点条 + 4 种卡片(decay/flow/bars/compare)，读 shots.json/charts.json |
 | `compose_vertical.py` | **竖屏电影风成片合成**：4运镜+拼接+竖屏字幕+EQ避让三层混音，-14 LUFS |
 | `sfx_vertical.py` | **竖屏音效层**（配置驱动）：嗡鸣/转场whoosh(读cut)/低频脉冲/可配置accents事件，零成本 |

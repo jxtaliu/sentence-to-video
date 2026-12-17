@@ -70,6 +70,9 @@ def main():
     ap.add_argument("--project", default=".")
     ap.add_argument("--narr", default="", help="旁白音频（默认 assets/narration.mp3）")
     ap.add_argument("--bgm", default="", help="BGM 文件（默认 assets/bgm_raw.mp3）")
+    ap.add_argument("--bgm-mood", default="arc",
+                    choices=["arc", "calm", "tense", "rise", "flat"],
+                    help="自动生成配乐时的情绪曲线")
     ap.add_argument("--sfx", default="", help="音效文件（默认 assets/sfx.wav）")
     ap.add_argument("--narr-target", type=float, default=-16.0, help="人声归一化目标 LUFS")
     ap.add_argument("--bgm-level", type=float, default=-20.0, help="BGM 目标 LUFS（低于人声 4dB）")
@@ -92,6 +95,14 @@ def main():
         raise SystemExit(f"[ERROR] 找不到旁白 {narr}")
 
     bgm = Path(args.bgm) if args.bgm else assets / "bgm_raw.mp3"
+    if not bgm.exists() and not args.no_bgm and not args.bgm:
+        # 缺配乐时自动生成一份程序化垫底（零成本、零外部依赖），
+        # 保证横屏路线在没有现成 BGM 时也能出带配乐的成片。
+        print("[BGM] 缺失，正在自动生成程序化配乐 ...", flush=True)
+        subprocess.run([sys.executable, str(Path(__file__).parent / "make_bgm.py"),
+                        "--project", str(base), "--mood", args.bgm_mood,
+                        "--duration", str(total)], check=True)
+        bgm = assets / "bgm_raw.mp3"
     use_bgm = bgm.exists() and not args.no_bgm
     sfx = Path(args.sfx) if args.sfx else assets / "sfx.wav"
     use_sfx = sfx.exists() and not args.no_sfx

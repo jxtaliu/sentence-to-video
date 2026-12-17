@@ -219,6 +219,9 @@ def main():
     ap.add_argument("--total", type=float, default=0.0, help="片长秒；默认读 timeline.json")
     ap.add_argument("--loudness", type=float, default=-14.0, help="目标响度 LUFS")
     ap.add_argument("--bgm", default="", help="配乐路径；缺省 assets/bgm_raw.mp3")
+    ap.add_argument("--bgm-mood", default="arc",
+                    choices=["arc", "calm", "tense", "rise", "flat"],
+                    help="自动生成配乐时的情绪曲线")
     ap.add_argument("--no-sfx", action="store_true", help="不生成/混入音效层")
     args = ap.parse_args()
 
@@ -326,7 +329,15 @@ def main():
     narr = assets / "narration.mp3"
     bgm_src = Path(args.bgm) if args.bgm else assets / "bgm_raw.mp3"
     if not bgm_src.exists():
-        sys.exit(f"[ERROR] 缺少配乐 {bgm_src}，用 --bgm 指定")
+        # 缺配乐时自动生成一份程序化垫底（零成本、零外部依赖），
+        # 保证竖屏路线在没有现成 BGM 时也能独立出片。
+        print("  BGM 缺失，正在自动生成程序化配乐 ...", flush=True)
+        subprocess.run([sys.executable, str(Path(__file__).parent / "make_bgm.py"),
+                        "--project", str(root), "--mood", args.bgm_mood,
+                        "--duration", str(total)], check=True)
+        bgm_src = assets / "bgm_raw.mp3"
+        if not bgm_src.exists():
+            sys.exit(f"[ERROR] 配乐自动生成失败：{bgm_src}，可用 --bgm <路径> 指定")
 
     sfx_wav = assets / "sfx_vertical.wav"
     if not args.no_sfx:
