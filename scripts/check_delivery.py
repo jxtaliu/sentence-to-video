@@ -17,17 +17,52 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import dims, final_video_path, load_project, measure_loudness, setup_console  # noqa: E402
 
 
+def resolve_final(base: Path, meta: dict, explicit: str = "") -> Path:
+    """定位成片文件。
+
+    两条画面路线的输出命名不同：
+      - 横屏 compose_video.py  -> <日期>-<meta.title>-口播视频.mp4
+      - 竖屏 compose_vertical.py -> <日期>-<shots.title>.mp4
+    这里按优先级依次尝试：显式指定 > shots.json 命名 > segments.json 命名 > 目录扫描兜底。
+    """
+    if explicit:
+        return Path(explicit)
+
+    candidates = []
+    # 1) 竖屏路线：shots.json 的 title/date
+    shots_path = base / "assets" / "shots.json"
+    if shots_path.exists():
+        try:
+            scfg = json.loads(shots_path.read_text(encoding="utf-8"))
+            stitle = scfg.get("title") or ""
+            sdate = scfg.get("date") or meta.get("date") or ""
+            if stitle:
+                candidates.append(
+                    base.parent / (f"{sdate}-{stitle}.mp4" if sdate else f"{stitle}.mp4"))
+        except (json.JSONDecodeError, OSError):
+            pass
+    # 2) 横屏路线：segments.json 的 meta
+    candidates.append(final_video_path(base, meta))
+    # 3) 目录扫描兜底
+    for c in candidates:
+        if c.exists():
+            return c
+    mp4s = sorted(base.parent.glob("*.mp4"))
+    return mp4s[0] if mp4s else candidates[0]
+
+
 def main():
     setup_console()
     ap = argparse.ArgumentParser()
     ap.add_argument("--project", default=".")
     ap.add_argument("--shots", default="", help="抽帧时间点（秒，逗号分隔），如 20,100")
+    ap.add_argument("--video", default="", help="直接指定成片路径（默认自动识别）")
     args = ap.parse_args()
 
     base, data = load_project(args.project)
     meta = data["meta"]
     W, H = dims(meta)
-    final = final_video_path(base, meta)
+    final = resolve_final(base, meta, args.video)
     if not final.exists():
         sys.exit(f"[ERROR] 找不到成片 {final}，请先运行 compose_video.py")
 

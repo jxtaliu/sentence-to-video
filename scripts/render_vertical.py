@@ -111,11 +111,41 @@ def draw_center(d, text, y, fnt, fill, stroke_w=0, stroke_fill=None,
            stroke_width=stroke_w, stroke_fill=stroke_fill)
 
 
-def card_base(title, subtitle, accent, footer):
+def draw_multiline(d, xy, text, fnt, fill, max_w=None, line_gap=8):
+    """绘制多行文本（PIL 的 text() 不支持 \\n，需逐行 draw）。
+
+    返回实际占用高度。max_w 给定时按字符宽度粗略折行（中文按字数估宽）。
+    """
+    x, y = xy
+    line_h = fnt.size + line_gap
+    for para in str(text).split("\n"):
+        if not para:
+            y += line_h
+            continue
+        if max_w:
+            # 中文按 1.0 字宽、西文按 0.55 字宽估算
+            def w_of(s):
+                return sum(1.0 if ord(ch) > 0x2E80 else 0.55 for ch in s)
+            lines, buf = [], ""
+            for ch in para:
+                if w_of(buf + ch) > max_w and buf:
+                    lines, buf = lines + [buf], ch
+                else:
+                    buf += ch
+            lines = lines + [buf]
+        else:
+            lines = [para]
+        for ln in lines:
+            d.text((x, y), ln, font=fnt, fill=fill)
+            y += line_h
+    return y - xy[1]
+
+
+def card_base(title, subtitle, accent, footer, height=330):
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     c = COLORS.get(accent, COLORS["cyan"])
-    panel = (SAFE_L + 20, CHART_Y, SAFE_R - 20, CHART_Y + 330)
+    panel = (SAFE_L + 20, CHART_Y, SAFE_R - 20, CHART_Y + height)
     d.rounded_rectangle(panel, radius=24, fill=(8, 14, 18, 235), outline=c, width=3)
     d.text((panel[0] + 28, panel[1] + 22), title, font=font(resolve_font(True), 48), fill=c)
     if subtitle:
@@ -156,70 +186,128 @@ def card_decay(cfg):
 
 
 def card_flow(cfg):
-    """直线流程：起点->终点，中段标注（典型：交流升压输电）。"""
+    """直线流程：起点->终点，中段标注（典型：交流升压输电）。
+
+    端点标签做宽度钳制，保证不越出面板左右边界。
+    """
     img, d, panel, c = card_base(cfg["title"], cfg.get("subtitle", ""),
                                  cfg.get("accent", "cyan"), cfg.get("footer", ""))
     x0, x1 = panel[0] + 60, panel[2] - 60
     y_line = panel[1] + 205
     d.line((x0, y_line, x1, y_line), fill=c, width=9)
+
+    def clamp_text(x, y, text, fnt, fill, right_limit=None, left_limit=None):
+        """绘制文本并按边界钳制 x，保证不越界。"""
+        tw = d.textbbox((0, 0), text, font=fnt)[2]
+        if right_limit is not None:
+            x = min(x, right_limit - tw)
+        if left_limit is not None:
+            x = max(x, left_limit)
+        d.text((x, y), text, font=fnt, fill=fill)
+        return x
+
     d.rectangle((x0 - 10, y_line - 58, x0 + 56, y_line + 8),
                 fill=(10, 60, 70, 255), outline=c, width=4)
-    d.text((x0 - 20, y_line + 16), cfg.get("start_label", "起点"),
-           font=font(resolve_font(True), 26), fill=c)
+    clamp_text(x0 - 20, y_line + 16, cfg.get("start_label", "起点"),
+               font(resolve_font(True), 26), c,
+               right_limit=panel[2] - 20, left_limit=panel[0] + 10)
+    # 中段标注：放在箭头上方，避免与箭头重叠
+    mid = cfg.get("mid_label", "高压")
+    mf = font(resolve_font(True), 30)
+    mw = d.textbbox((0, 0), mid, font=mf)[2]
+    mid_x = min(max((x0 + x1) // 2 - mw // 2, x0 + 100), x1 - mw - 10)
     for i in range(4):
         xx = x0 + 140 + i * 72
+        if xx + 36 > mid_x - 12:
+            break
         d.text((xx, y_line - 68), "↑", font=font(resolve_font(True), 36),
                fill=(120, 255, 255, 230))
-    d.text((x0 + 112, y_line - 64), cfg.get("mid_label", "高压"),
-           font=font(resolve_font(True), 30), fill=(120, 255, 255, 235))
+    d.text((mid_x, y_line - 100), mid, font=mf, fill=(120, 255, 255, 235))
     d.rectangle((x1 - 56, y_line - 18, x1 + 8, y_line + 48),
                 fill=(10, 60, 70, 255), outline=c, width=4)
-    d.text((x1 - 66, y_line + 56), cfg.get("end_label", "终点"),
-           font=font(resolve_font(True), 26), fill=c)
+    clamp_text(x1 - 66, y_line + 56, cfg.get("end_label", "终点"),
+               font(resolve_font(True), 26), c,
+               right_limit=panel[2] - 12, left_limit=panel[0] + 10)
     if cfg.get("footer"):
-        d.text((x0 + 100, panel[3] - 50), cfg["footer"],
-               font=font(resolve_font(False), 30), fill=(150, 245, 255, 245))
+        fw = d.textbbox((0, 0), cfg["footer"], font=font(resolve_font(False), 30))[2]
+        clamp_text(x0 + 100, panel[3] - 50, cfg["footer"],
+                   font(resolve_font(False), 30), (150, 245, 255, 245),
+                   right_limit=panel[2] - 20, left_limit=panel[0] + 10)
     return img
 
 
 def card_bars(cfg):
-    """柱状对比：多个柱子的相对高低。"""
-    img, d, panel, c = card_base(cfg["title"], cfg.get("subtitle", ""),
-                                 cfg.get("accent", "green"), cfg.get("footer", ""))
+    """柱状对比：多个柱子的相对高低。
+
+    布局：标题/副标题在上 -> 数值标签 -> 柱子 -> 底部类别名 -> footer。
+    柱子高度上限受面板可用高度约束，避免数值标签撞进标题区。
+    """
     items = cfg.get("items", [])
     if not items:
+        img, d, panel, c = card_base(cfg["title"], cfg.get("subtitle", ""),
+                                     cfg.get("accent", "green"), cfg.get("footer", ""))
         return img
+    # 面板高度：随柱子数与标签需求适度增高
+    height = 330 if len(items) <= 3 else 380
+    img, d, panel, c = card_base(cfg["title"], cfg.get("subtitle", ""),
+                                 cfg.get("accent", "green"), cfg.get("footer", ""),
+                                 height=height)
     n = len(items)
     gap = (panel[2] - panel[0] - 120) / n
-    base_y = panel[3] - 70
+    # 底部留：类别名 34 + footer 56；顶部留：标题/副标题区 130 + 数值标签 40
+    base_y = panel[3] - 96
+    top_limit = panel[1] + 170
+    max_h = base_y - top_limit
     max_v = max(float(i.get("value", 1)) for i in items) or 1
     for k, it in enumerate(items):
         x = panel[0] + 60 + k * gap
-        h = int(180 * float(it.get("value", 1)) / max_v)
+        h = int(max_h * float(it.get("value", 1)) / max_v)
         d.rectangle((x, base_y - h, x + gap * 0.55, base_y), fill=c)
-        d.text((x, base_y - h - 34), str(it.get("value", "")),
+        d.text((x, base_y - h - 36), str(it.get("value", "")),
                font=font(resolve_font(True), 30), fill=WHITE)
         d.text((x, base_y + 8), str(it.get("label", "")),
                font=font(resolve_font(False), 24), fill=(235, 235, 235, 230))
     if cfg.get("footer"):
-        d.text((panel[0] + 40, panel[1] + 120), cfg["footer"],
-               font=font(resolve_font(False), 28), fill=(235, 235, 235, 235))
+        d.text((panel[0] + 40, panel[3] - 46), cfg["footer"],
+               font=font(resolve_font(False), 26), fill=(235, 235, 235, 235))
     return img
 
 
 def card_compare(cfg):
-    """左右对比：两列并排文字。"""
-    img, d, panel, c = card_base(cfg["title"], cfg.get("subtitle", ""),
-                                 cfg.get("accent", "amber"), cfg.get("footer", ""))
+    """左右对比：两列并排文字，正文支持多行。
+
+    面板高度按两侧正文实际行数自适应，避免长正文撑破面板与 footer 重叠。
+    """
     left = cfg.get("left", {})
     right = cfg.get("right", {})
+    # 预估正文行数，决定面板高度
+    body_font = font(resolve_font(False), 26)
+    col_w = (SAFE_R - 20 - (SAFE_L + 20)) // 2 - 40
+
+    def body_lines(data):
+        n = 0
+        for para in str(data.get("body", "")).split("\n"):
+            if not para:
+                n += 1
+                continue
+            w = sum(1.0 if ord(ch) > 0x2E80 else 0.55 for ch in para)
+            n += max(1, math.ceil(w / max(1, col_w / 26)))
+        return n
+
+    lines = max(body_lines(left), body_lines(right))
+    body_h = lines * (26 + 8)
+    # head 区 150 起 -> 正文底 + footer 区 56 + 上下留白
+    height = max(330, 150 + body_h + 96)
+    img, d, panel, c = card_base(cfg["title"], cfg.get("subtitle", ""),
+                                 cfg.get("accent", "amber"), cfg.get("footer", ""),
+                                 height=height)
     half = (panel[2] - panel[0]) // 2
     for col, data, xoff in ((0, left, panel[0] + 30), (1, right, panel[0] + half + 10)):
         cc = COLORS.get(data.get("accent", "amber" if col == 0 else "cyan"))
         d.text((xoff, panel[1] + 150), str(data.get("head", "")),
                font=font(resolve_font(True), 40), fill=cc)
-        d.text((xoff, panel[1] + 210), str(data.get("body", "")),
-               font=font(resolve_font(False), 26), fill=(235, 235, 235, 230))
+        draw_multiline(d, (xoff, panel[1] + 210), data.get("body", ""),
+                       body_font, (235, 235, 235, 230), max_w=col_w)
     if cfg.get("footer"):
         d.text((panel[0] + 30, panel[3] - 46), cfg["footer"],
                font=font(resolve_font(False), 26), fill=(235, 235, 235, 235))
@@ -280,12 +368,15 @@ def render_overlay(shot, logo, ai_label, fp_bold, fp_reg, out_path):
             draw_center(d, subtitle, 630, sf, COLORS["cyan"], stroke_w=5, stroke_fill=BLACK)
         bullet = shot.get("bullet", "")
         if bullet:
+            # 要点条放在字幕区之上（字幕基线约 Y1150，最长 6 行可上探到 Y760）。
+            # 固定 Y930 会与长句字幕相撞，故按字幕最大占位动态下移到 Y700 之上。
             bf = fit(bullet, 32, SAFE_R - SAFE_L - 60, bold=False, fp=fp_reg)
             bw = d.textbbox((0, 0), bullet, font=bf)[2]
             bx = (SAFE_L + SAFE_R) // 2 - bw // 2
-            d.rounded_rectangle((bx - 26, 930, bx + bw + 26, 988), radius=10,
+            by = 712
+            d.rounded_rectangle((bx - 26, by, bx + bw + 26, by + 58), radius=10,
                                 fill=(0, 0, 0, 185), outline=(57, 255, 136, 140), width=2)
-            d.text((bx, 940), bullet, font=bf, fill=(228, 255, 238, 255))
+            d.text((bx, by + 10), bullet, font=bf, fill=(228, 255, 238, 255))
 
     img.save(out_path)
 

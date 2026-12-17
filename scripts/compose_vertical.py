@@ -65,6 +65,21 @@ def conv_time(a):
     return f"{int(h)}:{int(m):02d}:{float(sec):05.2f}"
 
 
+def to_seconds(t):
+    """'0:00:12.34' -> 12.34"""
+    h, m, s = t.split(":")
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+
+def add_seconds(t, delta):
+    """时间戳字符串加秒数，输出 'h:mm:ss.xx'"""
+    total = to_seconds(t) + delta
+    h = int(total // 3600)
+    m = int((total % 3600) // 60)
+    s = total % 60
+    return f"{h}:{m:02d}:{s:05.2f}"
+
+
 def wrap_text(s, limit):
     out = []
     while len(s) > limit:
@@ -82,6 +97,57 @@ def wrap_text(s, limit):
     if s:
         out.append(s)
     return "\\N".join(out)
+
+
+def split_long_cue(start, end, text, max_chars=14):
+    """超长字幕拆成多条短字幕，按字符比例分配时间。
+
+    竖屏字幕 88px 折行 8 字时，单条 3 行以上会顶到画面中部压住标题/要点条/图表。
+    此处把超过 max_chars 的句子在标点处切开，按字符数比例分配时间段，
+    使每条字幕最多 2 行。
+    """
+    plain = text.replace("\\N", "")
+    if len(plain) <= max_chars:
+        return [(start, end, text)]
+
+    # 在标点处切成语义块
+    chunks, cur = [], ""
+    for ch in plain:
+        cur += ch
+        if ch in "。！？；，":
+            chunks.append(cur)
+            cur = ""
+    if cur:
+        chunks.append(cur)
+    # 合并过短的相邻块
+    merged = []
+    for c in chunks:
+        if merged and len(merged[-1]) + len(c) <= max_chars:
+            merged[-1] += c
+        else:
+            merged.append(c)
+    # 单块仍超长则硬切
+    final = []
+    for c in merged:
+        while len(c) > max_chars:
+            cut = c.rfind("，", 0, max_chars + 1)
+            if cut < max_chars * 0.5:
+                cut = max_chars
+            final.append(c[:cut])
+            c = c[cut:]
+        if c:
+            final.append(c)
+    if not final:
+        return [(start, end, text)]
+
+    total = sum(len(c) for c in final) or 1
+    span = to_seconds(end) - to_seconds(start)
+    out, t = [], start
+    for c in final:
+        dur = span * len(c) / total
+        out.append((t, add_seconds(t, dur), c))
+        t = add_seconds(t, dur)
+    return out
 
 
 def parse_vtt(vtt_text, wrap):
@@ -222,10 +288,39 @@ def main():
                     "-i", str(concat_txt), "-c", "copy", str(silent)], check=True)
 
     # --- 3. 字幕：VTT -> ASS（竖屏规格）---
+    # 折行 7 字（更窄的行宽 => 更少的行数与更小的字块高度）；
+    # MarginV 690 => 基线约 Y1150。要点条位于 Y712–770，故字幕顶行需低于 Y800。
     vtt = (assets / "narration.vtt").read_text(encoding="utf-8")
-    fixed = parse_vtt(vtt, 8)
-    n = write_ass(fixed, root, 88, 8, 690, 90)
-    print(f"  ASS written: {n} cues", flush=True)
+
+    def n_lines(cues):
+        """ASS 换行用 \\N 分隔，按实际换行数统计。"""
+        return max((len(c[2].split("\\N")) for c in cues), default=1)
+
+    wrap = 8
+    max_chars = 14          # 单条字幕字数上限（<=14 字 => 最多 2 行）
+    fixed = parse_vtt(vtt, wrap)
+    # 1) 超长字幕按标点拆成多条短字幕（时间按字符比例分配）
+    split_cues = []
+    for a, b, t in fixed:
+        split_cues.extend(split_long_cue(a, b, t, max_chars))
+    # 2) 对每条再做折行
+    fixed = [(a, b, wrap_text(t, wrap)) for a, b, t in split_cues]
+    max_lines = n_lines(fixed)
+    font_px = 88
+    line_h = font_px + 18
+    # 字幕顶行 = 基线 - (行数-1)*行高；要求 >= 800（避开要点条与图表）
+    base_y = 1150
+    top_y = base_y - (max_lines - 1) * line_h
+    if top_y < 800:
+        # 仍偏高则收紧折行（行宽变窄 => 行数增加，但总高度反而可能上升，故配合拆句）
+        wrap = 7
+        fixed = [(a, b, wrap_text(t, wrap)) for a, b, t in split_cues]
+        max_lines = n_lines(fixed)
+        top_y = base_y - (max_lines - 1) * line_h
+    margin_v = int(1920 - base_y)
+    n = write_ass(fixed, root, font_px, wrap, margin_v, 90)
+    print(f"  ASS written: {n} cues (wrap={wrap}字, max_lines={max_lines}, "
+          f"top_y≈{top_y})", flush=True)
 
     # --- 4. 混音 ---
     narr = assets / "narration.mp3"
