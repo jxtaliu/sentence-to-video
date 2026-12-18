@@ -353,3 +353,7 @@ agent_created: true
 | `render_vertical.py` | **竖屏电影风叠加层+信息图卡片**：Logo/标题/副标/要点条 + 4 种卡片(decay/flow/bars/compare)，读 shots.json/charts.json |
 | `compose_vertical.py` | **竖屏电影风成片合成**：4运镜+拼接+竖屏字幕+EQ避让三层混音，-14 LUFS |
 | `sfx_vertical.py` | **竖屏音效层**（配置驱动）：嗡鸣/转场whoosh(读cut)/低频脉冲/可配置accents事件，零成本 |
+| `cover_vs.py` | **人物 VS 条封面**：左人金/右人青 + 白色菱形 VS + 主副标，系列视觉统一 |
+| `make_cover_b.py` | **「划掉→加名字→新名」三步递进封面**：把"原来叫什么、加了谁、加完叫什么"直接画出来（用户反馈连字合名看不懂时的解法） |
+| `make_overview.py` | **封面总览拼图**：多张封面横拼一张，方便比选 |
+| `darken_bands.py` | **竖屏叠字区局部压暗**：钟形包络 + 二分逼近，标题带/副标带/字幕带压到 ≤62 均亮，且无水平硬边 |
