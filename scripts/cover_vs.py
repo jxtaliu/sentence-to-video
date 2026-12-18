@@ -117,21 +117,31 @@ def draw_vs_bar(d, W, ny, fs, left, right):
     深色底图上用「粗描边纯文字 + 白色菱形 VS 徽章」，
     不加黑底衬条——黑条在浅色/花色底图上像贴纸，且压住画面主体。
     左人金 / 右人青，靠描边保证在任何底图上可读。
+
+    布局：**整组水平居中**（左字 + 菱形 + 右字作为一组居中）。
+    因「牛顿」2 字、「莱布尼茨」4 字宽度不同，若各自锚定画布中线会视觉偏斜；
+    按整组居中才能真正对称。字号放大后也不会贴边。
     """
     bf = font(fs)
     vsf = font(int(fs * 0.72))
-    # 左右两侧各留安全边距，人物名不贴边
-    left_x = int(W * 0.235)
-    right_x = int(W * 0.765)
-    d.text((left_x, ny), left, font=bf, fill=LEFT_COLOR, anchor="rm",
-           stroke_width=5, stroke_fill=(0, 0, 0, 240))
-    d.text((right_x, ny), right, font=bf, fill=RIGHT_COLOR, anchor="lm",
-           stroke_width=5, stroke_fill=(0, 0, 0, 240))
-    cx = W // 2
+    bbL = d.textbbox((0, 0), left, font=bf, stroke_width=5)
+    bbR = d.textbbox((0, 0), right, font=bf, stroke_width=5)
+    lw, rw = bbL[2], bbR[2]
     s = int(fs * 0.93)
+    gap = int(fs * 0.32)
+    total = lw + gap + 2 * s + gap + rw
+    x0 = (W - total) // 2
+    # 左字（右对齐到 x0+lw）
+    d.text((x0 + lw, ny), left, font=bf, fill=LEFT_COLOR, anchor="rm",
+           stroke_width=5, stroke_fill=(0, 0, 0, 240))
+    # 中间菱形徽章
+    cx = x0 + lw + gap + s
     d.polygon([(cx, ny - s), (cx + s, ny), (cx, ny + s), (cx - s, ny)],
               fill=(255, 255, 255, 255), outline=(8, 8, 8, 255))
     d.text((cx, ny + 2), "VS", font=vsf, fill=(12, 12, 12, 255), anchor="mm")
+    # 右字（左对齐）
+    d.text((cx + s + gap, ny), right, font=bf, fill=RIGHT_COLOR, anchor="lm",
+           stroke_width=5, stroke_fill=(0, 0, 0, 240))
 
 
 def build(image, ratio, top, left, right, title, subtitle, brand, out):
@@ -171,7 +181,7 @@ def build(image, ratio, top, left, right, title, subtitle, brand, out):
 
     # 人物 VS 条：画在主副标面板上方的空白区，不改动原有内容
     ny = int(H * 0.21)          # 中上部，避开画面主体
-    fs = 58 if ratio == "3:4" else 46
+    fs = 70 if ratio == "3:4" else 56   # 人物名字号（缩略图可读性优先）
     draw_vs_bar(d, W, ny, fs, left, right)
 
     im.convert("RGB").save(out)
