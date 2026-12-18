@@ -289,11 +289,14 @@ def card_bars(cfg):
     top_limit = panel[1] + 170
     max_h = base_y - top_limit
     max_v = max(float(i.get("value", 1)) for i in items) or 1
+    # 2026-12-18 新增：数值单位（默认空，不影响既有卡片）。
+    # 投票类图表用 "%" 让「78」读成「78%」而不是一个裸数字。
+    unit = cfg.get("unit", "")
     for k, it in enumerate(items):
         x = panel[0] + 60 + k * gap
         h = int(max_h * float(it.get("value", 1)) / max_v)
         d.rectangle((x, base_y - h, x + gap * 0.55, base_y), fill=c)
-        d.text((x, base_y - h - 36), str(it.get("value", "")),
+        d.text((x, base_y - h - 36), f"{it.get('value', '')}{unit}",
                font=font(resolve_font(True), 30), fill=WHITE)
         d.text((x, base_y + 8), str(it.get("label", "")),
                font=font(resolve_font(False), 24), fill=(235, 235, 235, 230))
