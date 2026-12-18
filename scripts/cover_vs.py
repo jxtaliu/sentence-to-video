@@ -78,6 +78,16 @@ def resolve_font(bold=True, override=None):
     return ImageFont.load_default()
 
 
+def _color(v):
+    """颜色规范化：支持 (r,g,b,a) 元组、列表、或 "r,g,b,a" 字符串。"""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        parts = [int(x) for x in v.split(",") if x.strip() != ""]
+        return tuple(parts) if parts else None
+    return tuple(int(x) for x in v)
+
+
 def load_brand(brand_config):
     """从统一配置读品牌字样；读不到返回空（不加角标）。"""
     if not brand_config:
@@ -144,10 +154,18 @@ def draw_vs_bar(d, W, ny, fs, left, right):
            stroke_width=5, stroke_fill=(0, 0, 0, 240))
 
 
-def build(image, ratio, top, left, right, title, subtitle, brand, out):
-    """完全复用 make_cover.py 的主副标绘制（参数一字不改），
-    仅在画面中上部（主副标面板之上）叠加一条人物 VS 条。"""
-    spec = SPECS[ratio]
+def build(image, ratio, top, left, right, title, subtitle, brand, out, custom=None):
+    """叠加人物 VS 条；主副标沿用 make_cover.py 的 SPECS。
+
+    custom 可覆盖主副标参数（供已有独立封面脚本的项目沿用其原有排版）：
+      {"main":字号, "sub":字号, "main_y":比例, "sub_y":比例,
+       "panel":(l,t,r,b), "panel_alpha":值,
+       "extra":[(x比例,y比例,文字,字号,bold,填充色,发光色,描边宽), ...]}
+    """
+    spec = dict(SPECS[ratio])
+    if custom:
+        spec.update(custom)
+    extra = spec.pop("extra", [])
     W, H = spec["W"], spec["H"]
     img = Image.open(image).convert("RGBA")
     # 裁切：与 make_cover 一致（crop_h 高度，top 起点）
@@ -166,6 +184,11 @@ def build(image, ratio, top, left, right, title, subtitle, brand, out):
     if subtitle:
         glow_text(d, (W // 2, int(H * spec["sub_y"])), subtitle,
                   font(spec["sub"], False), (255, 214, 102, 255), None, stroke=1)
+    # extra：额外行（多行主标场景，如 B 版的"你用的电 / 是交流电"）
+    for ex in extra:
+        xr, yr, txt, fsz, bold, fill, glow, stroke = ex
+        glow_text(d, (int(W * xr), int(H * yr)), txt, font(fsz, bool(bold)),
+                  _color(fill), _color(glow), stroke=int(stroke))
     # ↑↑↑ 主副标结束 ↑↑↑
 
     # 品牌角标：与 make_cover 一致
@@ -199,11 +222,21 @@ def main():
     ap.add_argument("--subtitle", default="", help="副标")
     ap.add_argument("--out", required=True)
     ap.add_argument("--brand-config", default="", help="brand_config.py 路径")
+    ap.add_argument("--spec", default="", help="自定义主副标参数(JSON)，覆盖默认 SPECS")
+    ap.add_argument("--extra", default="",
+                    help="额外文字行，JSON 数组：[[x比例,y比例,文字,字号,bold,填充,发光,描边],...]")
     args = ap.parse_args()
 
     brand = load_brand(args.brand_config)
+    custom = {}
+    if args.spec:
+        import json as _json
+        custom.update(_json.loads(args.spec))
+    if args.extra:
+        import json as _json
+        custom["extra"] = _json.loads(args.extra)
     size = build(args.image, args.ratio, args.top, args.left, args.right,
-                 args.title, args.subtitle, brand, args.out)
+                 args.title, args.subtitle, brand, args.out, custom=custom or None)
     print(f"saved {args.out} {size}")
 
 
