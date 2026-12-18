@@ -80,17 +80,91 @@ def add_seconds(t, delta):
     return f"{h}:{m:02d}:{s:05.2f}"
 
 
+def _is_ascii_word(ch):
+    """是否 ASCII 字母（中文不属于英文单词，不能参与英文单词边界判断）。"""
+    return ch.isascii() and ch.isalpha()
+
+
+def _safe_cut(s, cut):
+    """把切点回退到安全边界：不拆散数字串、英文串、词组。
+
+    2026-12-18 实测踩坑（三个）：
+      1. 硬切把「2018年」切成「201」+「8年」，字幕显示成「九十年后，201\\N8年」。
+         这里向前回退到数字/英文串起点。
+      2. **回退可能返回 0** —— 当整串都是数字（如「2018」）且 cut=4 时，
+         回退到串首得 0；若 cut=0，`wrap_text` 的 while 会吃掉 0 个字符、
+         字符串长度不变 —— **死循环**（实测合成卡死 22 分钟）。
+         因此：回退结果必须保证 >= 1，否则不退回、保持原切点。
+      3. **中文被误判为英文单词** —— `str.isalpha()` 对中文返回 True，
+         导致「宇宙膨胀是」被当成一个"英文单词"整体回退，折行变成每字一行
+         （实测输出「宇\\N宙\\N膨胀是谁算出来的？」）。
+         因此英文单词判断必须用 `isascii() and isalpha()`。
+    """
+    if cut <= 0 or cut >= len(s):
+        return cut
+    # 切点两侧都是数字 => 数字被拆开，回退到串首
+    if s[cut - 1].isdigit() and s[cut].isdigit():
+        new_cut = cut
+        while new_cut > 1 and s[new_cut - 1].isdigit() and s[new_cut].isdigit():
+            new_cut -= 1
+        # 关键保护：不允许回退到 0（会死循环）
+        return new_cut if new_cut >= 1 else cut
+    # 切点左侧是 ASCII 字母、右侧也是 ASCII 字母/数字 => 英文单词被拆开
+    if _is_ascii_word(s[cut - 1]) and (s[cut].isascii() and (s[cut].isalpha() or s[cut].isdigit())):
+        new_cut = cut
+        while new_cut > 1 and s[new_cut - 1].isascii() and s[new_cut - 1].isalnum():
+            new_cut -= 1
+        return new_cut if new_cut >= 1 else cut
+    return cut
+
+
 def wrap_text(s, limit):
+    """按折行宽度切分，尽量在标点处断开，标点不落单行。
+
+    2026-12-18 实测修正：
+      1. 标点不落单行（「特，」「导。」这类尾块很难看）；
+      2. **末行平衡** —— 若按标点/长度切完后末行不足 3 字，
+         把切点前移到「让末行 >= 3 字」的位置，避免「来的？」这种孤字行；
+      3. 数字/英文串不被拆开（见 _safe_cut）。
+    """
     out = []
+    guard = 0
     while len(s) > limit:
+        guard += 1
+        if guard > 200:          # 死循环保护
+            out.append(s[:limit])
+            s = s[limit:]
+            continue
         window = s[:limit + 1]
         cut = -1
-        for p in ("；", "，", "。", "：", "、"):
+        for p in ("；", "，", "。", "：", "、", "？", "！"):
             idx = window.rfind(p)
             if idx >= limit * 0.55:
                 cut = idx + 1
                 break
         if cut < 0:
+            cut = limit
+        cut = _safe_cut(s, cut)
+        # 标点不能单独成行：若切点落在行尾且下一行会以标点开头，
+        # 把标点回退到上一行
+        if cut < len(s) and s[cut - 1] in "，。；：、？！" and cut == limit:
+            cut = max(1, cut - 1)
+        # 末行平衡：末行有效字数 < 3 时，把切点前移到能让末行 >= 3 的位置
+        rest = s[cut:]
+        if len(rest.strip("，。；：、？！")) < 3 and len(rest) > 0:
+            shift = min(3, limit - 1)
+            for back in range(1, shift + 1):
+                cand = cut - back
+                if cand < 1:
+                    break
+                # 前移时不能把标点留在行首
+                if s[cand] in "，。；：、？！":
+                    continue
+                if len(s[cand:].strip("，。；：、？！")) >= 3:
+                    cut = cand
+                    break
+        # 最终保证：切点必须推进，否则硬切
+        if cut <= 0:
             cut = limit
         out.append(s[:cut])
         s = s[cut:]
@@ -105,45 +179,89 @@ def split_long_cue(start, end, text, max_chars=14):
     竖屏字幕 88px 折行 8 字时，单条 3 行以上会顶到画面中部压住标题/要点条/图表。
     此处把超过 max_chars 的句子在标点处切开，按字符数比例分配时间段，
     使每条字幕最多 2 行。
+
+    2026-12-18 实测修正（字幕出现「201\\N8年」「投票，」「。」独立成条）：
+      1. 断句标点必须包含 ？！（否则问号会掉到下一条单独成句）；
+      2. 数字串不可被硬切拆开（2018 → "201"+"8"）；
+      3. 切出来的块若只剩标点，合并回上一块（禁止标点独立成条）。
     """
     plain = text.replace("\\N", "")
     if len(plain) <= max_chars:
         return [(start, end, text)]
 
-    # 在标点处切成语义块
+    # 在标点处切成语义块（标点跟随前块）
     chunks, cur = [], ""
     for ch in plain:
         cur += ch
-        if ch in "。！？；，":
+        if ch in "。！？；，：":
             chunks.append(cur)
             cur = ""
     if cur:
         chunks.append(cur)
-    # 合并过短的相邻块
+
+    # 合并过短的相邻块；禁止只剩标点的块独立存在
     merged = []
     for c in chunks:
-        if merged and len(merged[-1]) + len(c) <= max_chars:
+        if merged and (len(merged[-1]) + len(c) <= max_chars
+                       or len(c.strip("。！？；，：、")) == 0):
             merged[-1] += c
         else:
             merged.append(c)
-    # 单块仍超长则硬切
+
+    # 2026-12-18 实测修正：避免产生「来的？」「特，」「胀。」这类过短尾块。
+    # 规则：若最后一块有效字数 < 4，则把它回填给前一块
+    # （允许前一块超出 max_chars —— 后续 wrap_text 会折成 2 行，不会压画面）。
+    if len(merged) >= 2:
+        tail = merged[-1]
+        if len(tail.strip("。！？；，：、")) < 4:
+            merged[-2] += tail
+            merged.pop()
+
+    # 单块仍超长则硬切，但避开拆散数字/英文串
     final = []
     for c in merged:
         while len(c) > max_chars:
-            cut = c.rfind("，", 0, max_chars + 1)
-            if cut < max_chars * 0.5:
+            # 优先在标点处切（不早于 max_chars*0.55），其次才按长度硬切
+            cut = -1
+            for p in ("，", "。", "；", "：", "、", "？", "！"):
+                idx = c.rfind(p, int(max_chars * 0.55), max_chars + 1)
+                if idx > 0:
+                    cut = idx + 1
+                    break
+            if cut < 0:
+                cut = max_chars
+            cut = _safe_cut(c, cut)
+            if cut <= 0:
                 cut = max_chars
             final.append(c[:cut])
             c = c[cut:]
         if c:
             final.append(c)
-    if not final:
+
+    # 兜底：合并掉只剩标点的尾块
+    cleaned = []
+    for c in final:
+        if cleaned and len(c.strip("。！？；，：、")) == 0:
+            cleaned[-1] += c
+        else:
+            cleaned.append(c)
+
+    # 2026-12-18 实测修正：硬切后仍会产生「来的？」「特，」「胀。」这类过短尾块。
+    # 规则：尾块有效字数 < 4 时回填给前一块（允许前块超长，
+    # 后续 wrap_text 折成 2 行即可，不会压画面）。
+    if len(cleaned) >= 2:
+        tail = cleaned[-1]
+        if len(tail.strip("。！？；，：、")) < 4:
+            cleaned[-2] += tail
+            cleaned.pop()
+
+    if not cleaned:
         return [(start, end, text)]
 
-    total = sum(len(c) for c in final) or 1
+    total = sum(len(c) for c in cleaned) or 1
     span = to_seconds(end) - to_seconds(start)
     out, t = [], start
-    for c in final:
+    for c in cleaned:
         dur = span * len(c) / total
         out.append((t, add_seconds(t, dur), c))
         t = add_seconds(t, dur)
