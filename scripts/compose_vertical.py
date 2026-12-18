@@ -187,7 +187,10 @@ def split_long_cue(start, end, text, max_chars=14):
     """
     plain = text.replace("\\N", "")
     if len(plain) <= max_chars:
-        return [(start, end, text)]
+        # 2026-12-18 实测修正：必须返回**未折行**的原文。
+        # 若直接返回带 \N 的 text，下游再调 wrap_text 会二次折行，
+        # 产生「宇宙膨胀是谁算\\NN出来的？」这种双 \\N（多一个空行）。
+        return [(start, end, plain)]
 
     # 在标点处切成语义块（标点跟随前块）
     chunks, cur = [], ""
@@ -256,7 +259,7 @@ def split_long_cue(start, end, text, max_chars=14):
             cleaned.pop()
 
     if not cleaned:
-        return [(start, end, text)]
+        return [(start, end, plain)]
 
     total = sum(len(c) for c in cleaned) or 1
     span = to_seconds(end) - to_seconds(start)
