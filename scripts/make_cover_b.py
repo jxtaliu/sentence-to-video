@@ -131,6 +131,20 @@ def build(args):
     d.text((x, 38), "理科Rap社", font=bf, fill=(120, 255, 255, 255))
 
     # ---- 主标 + 副标（与 A 版同规格：主标120 / 副标44，下半暗区）----
+    # 底衬 panel：A 版 cover_vs.py 有半透明深色底，B 版必须对齐，
+    # 否则主标会直接压在星系亮核上、对比度不足（2026-12-18 实测发现）。
+    if args.ratio == "3:4":
+        pbox = (int(W * 0.05), int(H * 0.68), int(W * 0.95), int(H * 0.96))
+        p_alpha = 185
+    else:
+        pbox = (int(W * 0.05), int(H * 0.63), int(W * 0.95), int(H * 0.96))
+        p_alpha = 190
+    layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).rounded_rectangle(pbox, radius=18,
+                                             fill=(4, 10, 12, p_alpha))
+    im = Image.alpha_composite(im.convert("RGBA"), layer)
+    d = ImageDraw.Draw(im)
+
     main_f = font(120 if args.ratio == "3:4" else 110, True)
     sub_f = font(44 if args.ratio == "3:4" else 42, False)
     my = int(H * (0.795 if args.ratio == "3:4" else 0.755))
