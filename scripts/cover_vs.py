@@ -111,16 +111,27 @@ def crop_to(img, ratio, top):
     return out.resize((tw, th), Image.LANCZOS)
 
 
-def draw_vs_bar(d, W, cy, fs):
-    """人物 VS 条：深底衬 + 左人金 / 右人青 + 中间白色菱形 VS。"""
+def draw_vs_bar(d, W, ny, fs, left, right):
+    """人物 VS 条（无底衬样式）。
+
+    深色底图上用「粗描边纯文字 + 白色菱形 VS 徽章」，
+    不加黑底衬条——黑条在浅色/花色底图上像贴纸，且压住画面主体。
+    左人金 / 右人青，靠描边保证在任何底图上可读。
+    """
+    bf = font(fs)
     vsf = font(int(fs * 0.72))
-    d.rounded_rectangle((60, cy - 78, W - 60, cy + 78), radius=14,
-                        fill=BAR_FILL, outline=BAR_OUTLINE, width=3)
+    # 左右两侧各留安全边距，人物名不贴边
+    left_x = int(W * 0.235)
+    right_x = int(W * 0.765)
+    d.text((left_x, ny), left, font=bf, fill=LEFT_COLOR, anchor="rm",
+           stroke_width=5, stroke_fill=(0, 0, 0, 240))
+    d.text((right_x, ny), right, font=bf, fill=RIGHT_COLOR, anchor="lm",
+           stroke_width=5, stroke_fill=(0, 0, 0, 240))
     cx = W // 2
-    s = int(fs * 0.95)
-    d.polygon([(cx, cy - s), (cx + s, cy), (cx, cy + s), (cx - s, cy)],
-              fill=(255, 255, 255, 252), outline=(12, 14, 18, 255))
-    d.text((cx, cy + 2), "VS", font=vsf, fill=(16, 16, 16, 255), anchor="mm")
+    s = int(fs * 0.93)
+    d.polygon([(cx, ny - s), (cx + s, ny), (cx, ny + s), (cx - s, ny)],
+              fill=(255, 255, 255, 255), outline=(8, 8, 8, 255))
+    d.text((cx, ny + 2), "VS", font=vsf, fill=(12, 12, 12, 255), anchor="mm")
 
 
 def build(image, ratio, top, left, right, title, subtitle, brand, out):
@@ -159,18 +170,9 @@ def build(image, ratio, top, left, right, title, subtitle, brand, out):
         d.text((x, y), brand, font=bf, fill=(120, 255, 255, 255))
 
     # 人物 VS 条：画在主副标面板上方的空白区，不改动原有内容
-    ny = int(H * 0.30)          # 中上部
+    ny = int(H * 0.21)          # 中上部，避开画面主体
     fs = 58 if ratio == "3:4" else 46
-    vsf = font(int(fs * 0.72))
-    d.rounded_rectangle((60, ny - 78, W - 60, ny + 78), radius=14,
-                        fill=BAR_FILL, outline=BAR_OUTLINE, width=3)
-    d.text((int(W * 0.235), ny), left, font=font(fs), fill=LEFT_COLOR, anchor="mm")
-    d.text((int(W * 0.765), ny), right, font=font(fs), fill=RIGHT_COLOR, anchor="mm")
-    cx = W // 2
-    s = int(fs * 0.95)
-    d.polygon([(cx, ny - s), (cx + s, ny), (cx, ny + s), (cx - s, ny)],
-              fill=(255, 255, 255, 252), outline=(12, 14, 18, 255))
-    d.text((cx, ny + 2), "VS", font=vsf, fill=(16, 16, 16, 255), anchor="mm")
+    draw_vs_bar(d, W, ny, fs, left, right)
 
     im.convert("RGB").save(out)
     return (W, H)

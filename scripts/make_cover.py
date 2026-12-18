@@ -21,10 +21,10 @@ FONT_RG = "C:/Windows/Fonts/msyh.ttc"
 DEFAULT_BRAND = "理科Rap社"
 
 SPECS = {
-    "3:4": dict(W=1080, H=1440, crop_h=1440, main=132, sub=44,
+    "3:4": dict(W=1080, H=1440, crop_h=1440, main=120, sub=44,
                 main_y=0.795, sub_y=0.905, panel=(0.05, 0.68, 0.95, 0.96),
                 panel_alpha=185, brand_scale=1.2),
-    "4:3": dict(W=1440, H=1080, crop_h=810,  main=116, sub=42,
+    "4:3": dict(W=1440, H=1080, crop_h=810,  main=110, sub=42,
                 main_y=0.755, sub_y=0.875, panel=(0.05, 0.63, 0.95, 0.96),
                 panel_alpha=190, brand_scale=1.3),
 }
