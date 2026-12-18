@@ -48,6 +48,10 @@ try:
 except ImportError:
     sys.exit("[ERROR] 需要 Pillow，请用已装依赖的 Python 解释器")
 
+# 主副标规格与 make_cover.py 完全一致——本脚本不改动主副标的任何参数
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_cover import SPECS, font, shade, glow_text  # noqa: E402
+
 # 颜色：左人金、右人青（系列固定）
 LEFT_COLOR = (255, 205, 90, 255)
 RIGHT_COLOR = (0, 229, 255, 255)
@@ -119,54 +123,57 @@ def draw_vs_bar(d, W, cy, fs):
     d.text((cx, cy + 2), "VS", font=vsf, fill=(16, 16, 16, 255), anchor="mm")
 
 
-def build(image, ratio, top, left, right, title, subtitle, brand, out,
-          font_bd=None, font_rg=None):
-    img = Image.open(image).convert("RGB")
-    im = crop_to(img, ratio, top)
-    W, H = im.size
-    d = ImageDraw.Draw(im, "RGBA")
-
+def build(image, ratio, top, left, right, title, subtitle, brand, out):
+    """完全复用 make_cover.py 的主副标绘制（参数一字不改），
+    仅在画面中上部（主副标面板之上）叠加一条人物 VS 条。"""
+    spec = SPECS[ratio]
+    W, H = spec["W"], spec["H"]
+    img = Image.open(image).convert("RGBA")
+    # 裁切：与 make_cover 一致（crop_h 高度，top 起点）
     if ratio == "3:4":
-        fs, rfs = 58, 34
-        ny = int(H * 0.208)          # 人物条在中上部
-        panel = (30, int(H * 0.702), W - 30, int(H * 0.972))
-        ty, sy = int(H * 0.729), int(H * 0.868)
-    elif ratio == "4:3":
-        fs, rfs = 46, 30
-        ny = int(H * 0.199)
-        panel = (30, int(H * 0.722), W - 30, int(H * 0.958))
-        ty, sy = int(H * 0.750), int(H * 0.866)
+        im = img.crop((0, top, W, top + spec["crop_h"]))
     else:
-        fs, rfs = 50, 32
-        ny = int(H * 0.22)
-        panel = (30, int(H * 0.70), W - 30, int(H * 0.95))
-        ty, sy = int(H * 0.73), int(H * 0.85)
+        im = img.crop((0, top, W, top + spec["crop_h"])).resize((W, H), Image.LANCZOS)
 
-    # 人物 VS 条
-    draw_vs_bar(d, W, ny, fs)
-    bf = font(fs)
-    d.text((int(W * 0.235), ny), left, font=bf, fill=LEFT_COLOR, anchor="mm")
-    d.text((int(W * 0.765), ny), right, font=bf, fill=RIGHT_COLOR, anchor="mm")
-
-    # 主标 + 副标面板
-    d.rounded_rectangle(panel, radius=16, fill=PANEL_FILL)
-    if title:
-        d.text((W // 2, ty), title, font=bf, fill=TEXT_MAIN, anchor="ma")
+    # ↓↓↓ 主副标：以下完全照搬 make_cover.py，原样保留 ↓↓↓
+    px = (int(W * spec["panel"][0]), int(H * spec["panel"][1]),
+          int(W * spec["panel"][2]), int(H * spec["panel"][3]))
+    im = shade(im, px, spec["panel_alpha"])
+    d = ImageDraw.Draw(im)
+    glow_text(d, (W // 2, int(H * spec["main_y"])), title,
+              font(spec["main"]), (255, 255, 255, 255), (0, 150, 180, 190), stroke=2)
     if subtitle:
-        rf = font(rfs, bold=False)
-        d.text((W // 2, sy), subtitle, font=rf, fill=TEXT_SUB, anchor="ma")
+        glow_text(d, (W // 2, int(H * spec["sub_y"])), subtitle,
+                  font(spec["sub"], False), (255, 214, 102, 255), None, stroke=1)
+    # ↑↑↑ 主副标结束 ↑↑↑
 
-    # 品牌角标（右上）——固定画面顶部，人物条不会压住它
+    # 品牌角标：与 make_cover 一致
     if brand:
-        lf = font(30)
-        lw = d.textbbox((0, 0), brand, font=lf)[2]
-        lx = min(W - 60, W - 80) - lw
-        d.rounded_rectangle((lx - 18, 16, lx + lw + 18, 78), radius=10,
-                            fill=(0, 0, 0, 190), outline=(57, 255, 136, 220), width=2)
-        d.text((lx, 24), brand, font=lf, fill=(0, 229, 255, 255))
+        fs = int(30 * spec["brand_scale"])
+        bf = font(fs, True)
+        bb = d.textbbox((0, 0), brand, font=bf)
+        tw = bb[2] - bb[0]
+        x, y = W - tw - int(36 * spec["brand_scale"]), int(30 * spec["brand_scale"])
+        d.rounded_rectangle((x - 14, y - 6, x + tw + 14, y + fs + 10), radius=8,
+                            fill=(0, 0, 0, 150), outline=(57, 255, 136, 180), width=2)
+        d.text((x, y), brand, font=bf, fill=(120, 255, 255, 255))
 
-    im.save(out)
-    return im.size
+    # 人物 VS 条：画在主副标面板上方的空白区，不改动原有内容
+    ny = int(H * 0.30)          # 中上部
+    fs = 58 if ratio == "3:4" else 46
+    vsf = font(int(fs * 0.72))
+    d.rounded_rectangle((60, ny - 78, W - 60, ny + 78), radius=14,
+                        fill=BAR_FILL, outline=BAR_OUTLINE, width=3)
+    d.text((int(W * 0.235), ny), left, font=font(fs), fill=LEFT_COLOR, anchor="mm")
+    d.text((int(W * 0.765), ny), right, font=font(fs), fill=RIGHT_COLOR, anchor="mm")
+    cx = W // 2
+    s = int(fs * 0.95)
+    d.polygon([(cx, ny - s), (cx + s, ny), (cx, ny + s), (cx - s, ny)],
+              fill=(255, 255, 255, 252), outline=(12, 14, 18, 255))
+    d.text((cx, ny + 2), "VS", font=vsf, fill=(16, 16, 16, 255), anchor="mm")
+
+    im.convert("RGB").save(out)
+    return (W, H)
 
 
 def main():
